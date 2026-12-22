@@ -278,7 +278,7 @@ function update(){
     if(flight&&app.detail&&id===0)button.textContent='확대'
     mark(button,id===view)
   })
-  $('info').textContent=flight?'W S 상승·하강　 A D 좌우　 Shift 가속　 E 감속　 R 시점 복귀　 L 출발점':'산악 호수　　드래그로 회전　·　스크롤로 확대'
+  $('info').textContent=flight?'S 기수 올리기　 W 기수 내리기　 A D 좌우　 Shift 가속　 E 감속　 R 시점 복귀　 L 출발점':'산악 호수　　드래그로 회전　·　스크롤로 확대'
   if(view===4&&!flight)$('info').textContent='[ 조이스틱　 ] 스로틀　 R 시선 복귀　 드래그 · 스크롤로 둘러보기'
   const group=$(flight?'flightActions':'galleryActions')
   if($('loadout').parentElement!==group)group.prepend($('loadout'))

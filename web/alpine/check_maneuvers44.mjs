@@ -1,14 +1,28 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createFlight,advanceFlight} from '../public/src/flight.js'
-import {beginManeuver,flightTaps} from '../public/src/maneuvers.js'
+import {beginManeuver,flightTaps,pitchCommand} from '../public/src/maneuvers.js'
 
 const sea=()=>0
+test('S pulls the nose up and W pushes it down on both jets, with unchanged arrows',()=>{
+  for(const [code,sign] of [['KeyS',1],['KeyW',-1],['ArrowUp',1],['ArrowDown',-1]]){
+    const pitch=pitchCommand(new Set([code]))
+    assert.equal(pitch,sign)
+    for(const plane of [0,1]){
+      const s=createFlight(plane,{flight:true})
+      advanceFlight(s,{pitch},.5,sea)
+      assert.equal(Math.sign(s.pitch),sign)
+    }
+  }
+  assert.equal(pitchCommand(new Set(['KeyS','KeyW'])),0)
+  assert.equal(pitchCommand(new Set(['KeyS','ArrowUp'])),1)
+})
+
 test('Only two deliberate presses produce a request',()=>{
   const keys=flightTaps()
   for(const [key,brake,expected] of [
-    ['KeyA',false,'left'],['ArrowRight',false,'right'],['KeyW',true,'cobra'],
-    ['ArrowUp',true,'cobra'],['KeyW',false,undefined],['KeyS',true,undefined]
+    ['KeyA',false,'left'],['ArrowRight',false,'right'],['KeyS',true,'cobra'],
+    ['ArrowUp',true,'cobra'],['KeyS',false,undefined],['ArrowDown',true,undefined],['KeyW',true,undefined]
   ]){
     keys.reset()
     assert.equal(keys.press(key,brake,0),undefined)
@@ -24,10 +38,10 @@ test('Only two deliberate presses produce a request',()=>{
     assert.equal(keys.press('KeyD',false,hold+pause+10),undefined)
   }
   keys.reset()
-  keys.press('KeyW',true,42)
-  keys.release('KeyW',88)
+  keys.press('KeyS',true,42)
+  keys.release('KeyS',88)
   keys.release('KeyE',92)
-  assert.equal(keys.press('KeyW',true,145),undefined)
+  assert.equal(keys.press('KeyS',true,145),undefined)
 })
 
 for(const plane of [0,1]){
@@ -93,7 +107,7 @@ for(const plane of [0,1]){
       assert.ok(Math.max(...runs)-Math.min(...runs)<.1)
     })
   }
-  test(jet+' follows the nose and accelerates even with E held after the second W',()=>{
+  test(jet+' follows the nose and accelerates even with E held after the second S',()=>{
     for(const hold of [false,true]){
       const s=fresh()
       const dt=1/60

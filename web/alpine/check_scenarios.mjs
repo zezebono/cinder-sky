@@ -2,7 +2,7 @@ import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {shots,hz,toTick,edges,shotOptions,timings,randomStream} from '../public/src/scenarios.js'
 import {advanceFlight,createFlight} from '../public/src/flight.js'
-import {beginManeuver,flightTaps} from '../public/src/maneuvers.js'
+import {beginManeuver,flightTaps,pitchCommand} from '../public/src/maneuvers.js'
 
 const parse=s=>shotOptions(new URLSearchParams(s))
 
@@ -65,7 +65,7 @@ test('R06 taps request a cobra and the sustained pull turns it into a pitch loop
           taps.release(code,1000*i/hz)
         }
       }
-      advanceFlight(s,{pitch:Number(keys.has('KeyW')),brake:keys.has('KeyE'),boost:keys.has('ShiftLeft')},1/hz,ground)
+      advanceFlight(s,{pitch:pitchCommand(keys),brake:keys.has('KeyE'),boost:keys.has('ShiftLeft')},1/hz,ground)
       if(s.maneuver?.kind==='cobra')cobra??=i
       if(s.maneuver?.loop)loop??=i
     }

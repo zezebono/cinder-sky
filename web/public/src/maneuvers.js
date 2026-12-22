@@ -1,6 +1,13 @@
+const pullKey='KeyS'
+export function pitchCommand(keys){
+  const up=Number(keys.has(pullKey))+Number(keys.has('ArrowUp'))
+  const down=Number(keys.has('KeyW'))+Number(keys.has('ArrowDown'))
+  return Math.sign(up-down)
+}
+
 // Ordinary steering still sees both presses. Only a short first tap and a
 // second rising edge request a maneuver, even when both arrive in one frame.
-const axis={KeyA:1,ArrowLeft:1,KeyD:-1,ArrowRight:-1,KeyW:2,ArrowUp:2}
+const axis={KeyA:1,ArrowLeft:1,KeyD:-1,ArrowRight:-1,[pullKey]:2,ArrowUp:2}
 export function flightTaps(){
   let held=null,prior=null
   function reset(){held=prior=null}

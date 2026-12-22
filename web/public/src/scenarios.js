@@ -3,13 +3,13 @@
 export const hz=60, duration=20
 export const shots={
   R01:{title:'노을 속 순항',sky:4,t:2,altitude:2300,look:[-133,-43,1.37]},
-  R02:{title:'구름층 통과',sky:5,t:4.65,east:500,south:-2900,altitude:620,speed:291,inputs:[[1,'KeyW',360],[8,'ShiftLeft',450]]},
-  R03:{title:'산악 호수 저공 비행',sky:2,t:3,altitude:82,speed:310,look:[0,-7,.965],inputs:[[1,'ShiftLeft',342],[268,'KeyW',394]]},
+  R02:{title:'구름층 통과',sky:5,t:4.65,east:500,south:-2900,altitude:620,speed:291,inputs:[[1,'ArrowUp',360],[8,'ShiftLeft',450]]},
+  R03:{title:'산악 호수 저공 비행',sky:2,t:3,altitude:82,speed:310,look:[0,-7,.965],inputs:[[1,'ShiftLeft',342],[268,'ArrowUp',394]]},
   R04:{title:'애프터버너 가속',sky:1,t:2,altitude:1310,speed:298,look:[-38,-27,1.4],inputs:[[16,'ShiftLeft',480]]},
-  R05:{title:'고속 급선회',sky:0,t:4.25,altitude:1800,speed:288,inputs:[[12,'ShiftLeft',321],[52,'KeyA',288],[108,'KeyW',278],[320,'KeyD',390]]},
-  R06:{title:'코브라와 후방 루프',sky:2,t:2.5,altitude:1480,inputs:[[20,'KeyE',80],[24,'KeyW',29],[36,'KeyW',100],[125,'ShiftLeft',385]]},
+  R05:{title:'고속 급선회',sky:0,t:4.25,altitude:1800,speed:288,inputs:[[12,'ShiftLeft',321],[52,'KeyA',288],[108,'ArrowUp',278],[320,'KeyD',390]]},
+  R06:{title:'코브라와 후방 루프',sky:2,t:2.5,altitude:1480,inputs:[[20,'KeyE',80],[24,'ArrowUp',29],[36,'ArrowUp',100],[125,'ShiftLeft',385]]},
   R07:{title:'미사일과 플레어',sky:2,t:5,altitude:1450,practice:'attack',inputs:[[119,'KeyJ',120]]},
-  R08:{title:'기총 피격과 지상 충돌',sky:0,t:3,practice:'defend',inputs:[[103,'KeyS',480]]},
+  R08:{title:'기총 피격과 지상 충돌',sky:0,t:3,practice:'defend',inputs:[[103,'ArrowDown',480]]},
   R09:{title:'콕핏 교전',sky:2,t:4.65,altitude:1700,hud:true,view:4,practice:'attack',inputs:[[64,'KeyJ',65],[196,'KeyD',260]]},
   R10:{title:'온라인 교차 접근',sky:2,t:4.65,altitude:1800,hud:true,practice:'network',inputs:[[154,'KeyJ',155],[340,'KeyA',464]]}
 }

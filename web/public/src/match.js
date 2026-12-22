@@ -187,7 +187,7 @@ export function showMatch(phase,plane,rival,round,lobby=null){
     hints.textContent=result?'다른 기종으로도 도전할 수 있어요.':'붉은 LOCK이 뜨면 발사하세요. 적 미사일이 600 m 안에 오면 플레어를 쓸 수 있어요.'
   }else{
     const keys=result?[['L','재대결'],['G','기종 선택'],['Esc','격납고']]:
-      [['W S','상승·하강'],['A D','선회'],['Shift / E','가속·감속'],['Q','무장'],['J','록온 후 발사'],['X','기총'],['Z','플레어'],['M','소리'],['H','도움말']]
+      [['S W','기수 올리기·내리기'],['A D','선회'],['Shift / E','가속·감속'],['Q','무장'],['J','록온 후 발사'],['X','기총'],['Z','플레어'],['M','소리'],['H','도움말']]
     hints.replaceChildren(...keys.map(([key,label])=>{
       const item=document.createElement('span'),button=document.createElement('kbd')
       button.textContent=key

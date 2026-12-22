@@ -8,7 +8,7 @@ Fly an F-22 or a Su-57 through mountain passes, challenge an AI pilot, or join a
 
 ## 처음 비행하기
 
-[게임을 열면](https://rainline-jeju.rainline-lab.workers.dev/) 자유 비행으로 시작합니다. **W**로 기수를 들고 **A**나 **D**로 기체를 기울이세요. **9**를 누르면 AI 교전, 친구 초대, 공개 매칭을 선택할 수 있습니다. 조작법은 **H**, 소리는 **M**으로 켤 수 있습니다.
+[게임을 열면](https://rainline-jeju.rainline-lab.workers.dev/) 자유 비행으로 시작합니다. **S**로 기수를 올리고 **W**로 내리세요. **A**나 **D**로 기체를 기울이세요. **9**를 누르면 AI 교전, 친구 초대, 공개 매칭을 선택할 수 있습니다. 조작법은 **H**, 소리는 **M**으로 켤 수 있습니다.
 
 내 컴퓨터에서 실행하려면 아래 명령을 사용하세요. 로컬에서는 격납고에서 시작합니다. **G**로 기종을 고르고 **Space**로 출발하세요. 온라인 대전을 로컬에서 시험하려면 아래의 [서버 실행 방법](#local-multiplayer)을 참고하세요.
 
@@ -28,7 +28,7 @@ Open the [hangar](http://127.0.0.1:8080/) or [prepare an AI duel](http://127.0.0
 | --- | --- |
 | Switch aircraft in the hangar · Start or end free flight | **G** · **Space** |
 | Open combat menu · Confirm | **9** · **Enter** |
-| Pitch up or down · Bank left or right | **W / S** · **A / D** |
+| Pitch up or down · Bank left or right | **S / W** · **A / D** |
 | Accelerate · Brake | **Shift** · **E** |
 | Change view · Cockpit | **V** · **I** |
 | Switch missile type · Fire missile · Fire cannon | **Q** · **J** · **X** |

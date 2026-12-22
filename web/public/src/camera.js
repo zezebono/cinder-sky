@@ -2,6 +2,7 @@
 import {Euler,MathUtils as math} from 'three'
 import {vec} from './render.js'
 import {createFlight,advanceFlight} from './flight.js'
+import {pitchCommand} from './maneuvers.js'
 const {clamp,damp}=math
 export const keys=new Set()
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -136,7 +137,7 @@ export function rig(app) {
   }
   function forward(dt,hull) {
     stick.roll=clamp(number('KeyA')+number('ArrowLeft')-number('KeyD')-number('ArrowRight'),-1,1)
-    stick.pitch=clamp(number('KeyW')+number('ArrowUp')-number('KeyS')-number('ArrowDown'),-1,1)
+    stick.pitch=pitchCommand(keys)
     stick.brake=keys.has('KeyE')
     stick.boost=!stick.brake&&(keys.has('ShiftLeft')||keys.has('ShiftRight'))
     state.plane=app.plane
