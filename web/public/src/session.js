@@ -11,7 +11,7 @@ export function openSession({id,seat,jet,size=0,onEvent}){
   let socket,closed=false,welcomed=false,paired=false,waiting=false,reported=false,round=0
   function heartbeat(){
     const now=Date.now()
-    if(now-received>=(welcomed?35000:15000))return fail('대전 서버 응답이 없어요.')
+    if(now-received>=(welcomed?35000:15000))return fail('The match server is not responding.')
     if(welcomed&&now-pinged>=10000){
       pinged=now
       write({type:'ping'})
@@ -59,7 +59,7 @@ export function openSession({id,seat,jet,size=0,onEvent}){
           if(msg.size!==size||!validSlot(msg.slot)||!Array.isArray(msg.roster)||
             msg.roster.length!==2*size||!msg.roster.every(p=>validSlot(p?.slot)&&validJet(p.jet))||
             new Set(msg.roster.map(p=>p.slot)).size!==2*size||
-            msg.roster.find(p=>p.slot===msg.slot).jet!==jet)return fail('편대 정보를 확인할 수 없어요.')
+            msg.roster.find(p=>p.slot===msg.slot).jet!==jet)return fail('Unable to verify the formation.')
           welcomed=true
           slot=msg.slot
           for(const player of msg.roster)roster[player.slot]=player
@@ -114,11 +114,11 @@ export function openSession({id,seat,jet,size=0,onEvent}){
       if(size||seat==='host')url.searchParams.set('jet',jet)
       socket=new WebSocket(url.href)
       socket.onmessage=receive
-      socket.onerror=socket.onclose=()=>fail(welcomed?'대전 연결이 끊겼어요.':'대전 서버에 연결할 수 없어요.')
+      socket.onerror=socket.onclose=()=>fail(welcomed?'Lost connection to the match.':'Could not connect to the match server.')
       received=pinged=Date.now()
       timer=setInterval(heartbeat,5000)
     }catch{
-      queueMicrotask(()=>fail(size?'공개 대전에 접속할 수 없어요.':'대전 방을 열 수 없어요. 초대 링크를 확인해 주세요.'))
+      queueMicrotask(()=>fail(size?'Could not join matchmaking.':'Could not open the room. Check your invite link.'))
     }
   }
 

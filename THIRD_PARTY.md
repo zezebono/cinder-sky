@@ -13,4 +13,6 @@ Cinder Sky's original code and assets are released under the [MIT license](LICEN
 
 The mountains and lake are procedurally generated. [Sierra Water](https://patch.gg/rehan/sierra-water) inspired the look of the water and forests. [Blender](https://www.blender.org/) and [Physika](https://github.com/voyager-so/physika) are optional external tools for editing aircraft and generating canopy fragments.
 
+The 38 radio calls are AI-generated with [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) using the M2 and F4 voice styles. The [audio generator](tools/radio.py) renders the English and Korean recordings offline. The model weights and voice styles are external build inputs and are not included in the game.
+
 Cinder Sky is an independent project inspired by the Ace Combat series. Names and marks belong to their respective owners. No affiliation or endorsement is implied.

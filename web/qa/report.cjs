@@ -3,12 +3,12 @@ const escape = value => String(value).replaceAll('&','&amp;').replaceAll('<','&l
 const fmt = n => n.toFixed(2)
 const {shots,hz} = require('../public/src/scenarios.js')
 const criteria = [
-  ['기체 및 환경의 사실성',25,'실루엣과 비례, 지형 크기, 날개와 동체의 접합부를 확인한다.'],
-  ['조명과 재질',15,'광원과 그림자 방향, 캐노피 반사, 금속과 도장의 차이를 본다.'],
-  ['움직임과 물리적 자연스러움',20,'재생하면서 관성, 회전축, 충돌 직후 궤적을 본다.'],
-  ['VFX와 사운드',15,'잔상과 연기 위치를 본다. 소리의 거리감과 동기는 게임에서 듣는다.'],
-  ['조작감과 전투 재미',15,'직접 비행해 입력 반응과 조준, 경고와 회피의 타이밍을 본다.'],
-  ['성능 및 안정성',10,'같은 조건의 프레임 시간과 끊김 횟수, 오류와 재현성을 대조한다.']
+  ['Aircraft and environment',25,'Check the silhouette, proportions, terrain scale and wing roots.'],
+  ['Lighting and materials',15,'Check shadow direction, canopy reflections and the contrast between exposed metal and paint.'],
+  ['Motion and physics',20,'Watch inertia, rotation axes and trajectories immediately after impact.'],
+  ['Effects and sound',15,'Look for ghosting and misplaced smoke. Listen in flight to check distance and timing.'],
+  ['Handling and combat',15,'Fly the scene to check input response, aim, warning cues and evasion timing.'],
+  ['Performance and stability',10,'Compare frame times, hitches, errors and repeatability under the same conditions.']
 ]
 
 function report(run, baseline) {
@@ -30,26 +30,26 @@ function report(run, baseline) {
     const {scene,tick,pass,events} = snapshot
     const notes = [...issues, ...repeats.flatMap(r=>r.issues)]
     const differences = []
-    if (delta) differences.push(`이전 대비 변화 ${delta.changedPct.toFixed(3)}% · RGB 평균 절대차 ${fmt(delta.meanAbs)}/255`)
+    if (delta) differences.push(`${delta.changedPct.toFixed(3)}% of pixels changed · Mean absolute RGB difference ${fmt(delta.meanAbs)}/255`)
     const pct = repeats.filter(r=>r.delta).map(r=>r.delta.changedPct)
-    if (pct.length) differences.push(`반복 시 최대 변화 ${Math.max(...pct).toFixed(3)}%`)
-    const label = `${scene} · ${fmt(tick/hz)}초 · ${pass}${snapshot.hud?' · HUD':''}`
+    if (pct.length) differences.push(`Largest change across repeats ${Math.max(...pct).toFixed(3)}%`)
+    const label = `${scene} · ${fmt(tick/hz)} s · ${pass}${snapshot.hud?' · HUD':''}`
     const params = new URLSearchParams({studio:'',replay:scene,t:String(tick/hz),pass,jet:s.jet,
       sky:snapshot.sky,seed:s.seed,hud:Number(snapshot.hud??shots[scene].hud??false)})
     if (snapshot.lighting != null) params.set('lighting',snapshot.lighting)
     if (snapshot.backend==='WebGL 2') params.set('gpu','gl')
     const grade = snapshot.lighting == null ? '' : ' · G'+snapshot.lighting
-    return `<article><h3>${scene} ${shots[scene].title} · ${fmt(tick/hz)}초 (${tick}틱) · ${pass} · 사건 ${events.length}건
-      · <a href="https://rainline-jeju.rainline-lab.workers.dev/?${escape(params)}" target="_blank" rel="noopener noreferrer">공개 버전에서 보기${grade}</a></h3>
-      ${delta&&ref?`<div class="compare" hidden><button type="button" aria-pressed="false">겹쳐 보기</button>
-        <label hidden>이전 <input type="range" aria-label="${scene} 이전 화면 비율" min="0" max="100" value="50"> 현재</label></div>`:''}
-      <div class="shots">${delta&&ref?shot(ref+'/'+file,'이전 '+label):''}${shot(file,'현재 '+label+grade)}</div>
+    return `<article><h3>${scene} ${shots[scene].title} · ${fmt(tick/hz)} s (tick ${tick}) · ${pass} · ${events.length} ${events.length===1?'event':'events'}
+      · <a href="https://rainline-jeju.rainline-lab.workers.dev/?${escape(params)}" target="_blank" rel="noopener noreferrer">Open in hosted studio${grade}</a></h3>
+      ${delta&&ref?`<div class="compare" hidden><button type="button" aria-pressed="false">Overlay</button>
+        <label hidden>Baseline <input type="range" aria-label="${scene} baseline image share" min="0" max="100" value="50"> Current</label></div>`:''}
+      <div class="shots">${delta&&ref?shot(ref+'/'+file,'Baseline '+label):''}${shot(file,'Current '+label+grade)}</div>
       ${differences.length?`<p>${differences.join(' · ')}</p>`:''}
       ${notes.length?`<p class="bad">${escape(notes.join(' · '))}</p>`:''}</article>`
   }).join('')
-  return `<!doctype html><html lang="ko"><meta charset="utf-8">
+  return `<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cinder Sky 리플레이 검토</title>
+<title>Cinder Sky replay review</title>
 <style>
 *{box-sizing:border-box}body{margin:auto;background:#0c151f;color:#e5edf5;font:15px/1.55 system-ui;padding:2vw;max-width:1800px}
 h1,h2,h3,p{margin:.55em 0}h1{font-size:1.5rem}h2{font-size:1.1rem}h3{font-size:.98rem}
@@ -68,20 +68,20 @@ figcaption{font-size:13px}section{overflow:auto}table{border-collapse:collapse;t
 th,td{padding:5px 12px;border-bottom:1px solid #27394a;white-space:nowrap}
 @media(max-width:700px){.shots{display:block}figure{margin-bottom:8px}}
 </style>
-<h1>Cinder Sky 리플레이 검토 · ${s.jet==='f22'?'F-22':'Su-57'} ·
-<span class="${run.ok?'ok':'bad'}">자동 검사 ${run.ok?'통과':'실패'}</span></h1>
+<h1>Cinder Sky replay review · ${s.jet==='f22'?'F-22':'Su-57'} ·
+<span class="${run.ok?'ok':'bad'}">Automated checks ${run.ok?'passed':'failed'}</span></h1>
 <p>${s.viewport.width} × ${s.viewport.height} · Chrome ${escape(run.browser??'—')} · ${escape(run.backend??'—')} ·
-시드 ${s.seed} · 조명 ${s.sky??'장면별 기본값'} · HUD ${s.hud?'켜짐':'장면별 기본값'} · 정지 화면 ${Object.keys(frames).length}장 · ${s.repeat}회 실행 · <a href="results.json">상태와 사건 기록</a></p>
+Seed ${s.seed} · Sky ${s.sky??'scene default'} · HUD ${s.hud?'on':'scene default'} · Stills ${Object.keys(frames).length} · Runs ${s.repeat} · <a href="results.json">State and event log</a></p>
 ${errors.length?`<ul class="bad">${errors.map(x=>'<li>'+escape(x)+'</li>').join('')}</ul>`:''}
-${run.compared||s.repeat>1?`<p>한 색상 채널이라도 12/255를 초과해 달라진 픽셀의 비율을 측정한다. 허용치는 ${s.maxDiff}%다.
-사건 순서와 비행 상태, 카메라는 일치해야 한다.</p>`:''}
-<details open><summary>독립 검토 항목 · 총 100점</summary>
-<p>자동 검사는 점수를 매기지 않는다. 화면에서 확인한 근거만 기록하고, 직접 재생하거나 조작하지 못한 항목은 미평가로 남긴다.</p>
-<ul>${criteria.map(([label,weight,text])=>`<li><b>${label} (${weight}점)</b> · ${text}</li>`).join('')}</ul></details>
-${rows?`<section><h2>실시간 측정 · 최종 화면 · 장면당 ${s.bench}초</h2>
-<p>브라우저가 프레임을 갱신하는 간격을 측정했다. 50 ms를 넘긴 프레임은 자동 비교 통과 여부와 별도로 확인한다.</p>
-<table><tr><th>장면</th><th>프레임</th><th>FPS</th><th>p50 (ms)</th><th>p95 (ms)</th><th>p99 (ms)</th><th>50 ms 초과</th></tr>${rows}</table>
-${run.compared?`<p>괄호는 이전 대비 증감률이다. 각 프레임 시간이 ${s.maxRegression}% 넘게 늘고 증가량이 1 ms를 초과하면 실패로 표시한다.</p>`:''}</section>`:''}
+${run.compared||s.repeat>1?`<p>A pixel counts as changed if any color channel differs by more than 12/255. Up to ${s.maxDiff}% of pixels may change.
+Event order, flight state and camera must match.</p>`:''}
+<details open><summary>Manual review · 100 points</summary>
+<p>Reviewers assign each score based on direct observations. Leave any untested criteria unscored.</p>
+<ul>${criteria.map(([label,weight,text])=>`<li><b>${label} (${weight} points)</b> · ${text}</li>`).join('')}</ul></details>
+${rows?`<section><h2>Live benchmark · Final pass · ${s.bench} s per scene</h2>
+<p>Frame times measure the interval between browser updates. Review frames over 50 ms even if the checks passed.</p>
+<table><tr><th>Scene</th><th>Frames</th><th>FPS</th><th>p50 (ms)</th><th>p95 (ms)</th><th>p99 (ms)</th><th>Over 50 ms</th></tr>${rows}</table>
+${run.compared?`<p>Percentages in parentheses show changes from the baseline. A scene fails if any frame time percentile increases by both more than ${s.maxRegression}% and more than 1 ms.</p>`:''}</section>`:''}
 <main>${cards}</main>
 <script>
 for(const bar of document.querySelectorAll('.compare')){
@@ -90,7 +90,7 @@ for(const bar of document.querySelectorAll('.compare')){
   button.onclick=()=>{
     const active=photos.classList.toggle('wipe')
     button.setAttribute('aria-pressed',String(active))
-    button.textContent=active?'나란히 보기':'겹쳐 보기'
+    button.textContent=active?'Side by side':'Overlay'
     input.parentNode.hidden=!active
   }
   input.oninput=()=>photos.style.setProperty('--split',input.value+'%')

@@ -1,3 +1,4 @@
+import {t} from './i18n.js'
 // Cinder Sky's screen-space instruments. All coordinates refer to a 1080-high
 // flight frame, except for the separately scaled, touch-safe corner groups.
 import {instrumentPose} from './maneuvers.js'
@@ -101,6 +102,7 @@ export function createHUD(canvas) {
   function label(str,x,y,size=24,align='center',color=ink){
     c.font='500 '+size+'px "Helvetica Neue", Arial, sans-serif'
     c.textAlign=align;c.lineWidth=Math.max(2.55,size*.122)
+    if(typeof str==='string')str=t(str)
     c.strokeStyle=shade;c.strokeText(str,x,y)
     c.fillStyle=color;c.fillText(str,x,y)
   }
@@ -344,7 +346,7 @@ export function createHUD(canvas) {
     row('MRM',pad(medium),-321,!medium?'#ff9370':kind==='medium'?active:ink)
     row('SRM',pad(short),-288,!short?'#ff9370':kind==='short'?active:ink)
     if(light){
-      const text=light.phase==='idle'?(light.ready?'RDY':'—'):light.phase==='glow'?'✦':light.cool.toFixed(1)
+      const text=light.phase==='idle'?(light.ready?t('RDY'):'—'):light.phase==='glow'?'✦':light.cool.toFixed(1)
       row('FLR',text+' '+light.count,-247,light.ready?hot:light.phase==='idle'?'#b8c9c3':'#ffd795')
     }
     const marker=firing?-354:kind==='short'?-288:-321
@@ -457,7 +459,7 @@ export function createHUD(canvas) {
     const color=lost?ice:locked?alertRed:'#ffdc82'
     const text=lost?'LOCK BROKEN':locked?'ENEMY LOCK':'TRACKING'
     const reason=lost?lockBreak[p.enemyReason]:''
-    const hint=locked&&p.onTail?(p.brakeHint?(touch?'급감속':'E  급감속'):(touch?'급선회':'A / D  급선회')):''
+    const hint=locked&&p.onTail?(p.brakeHint?(touch?t('Brake hard'):t('E  BRAKE')):(touch?t('TURN HARD'):t('A / D  TURN HARD'))):''
     const secondary=m?.active||m?.hold>0||['missed','decoy','hit'].includes(p.phase)
     c.save()
     if(secondary){
@@ -565,8 +567,8 @@ export function createHUD(canvas) {
     label(kind,0,65,24,'left',ink)
     label(p.rival?p.limit+' M':'···',95,65,24,'left',hot)
     label(status,0,97,23,'left',tone)
-    if(p.damage&&!done)label(name+'  DMG '+Math.round(p.damage*100)+'%',0,161,22,'left','#ffbd80')
-    if(p.hits)label('KILL    '+pad(p.hits),0,129,23,'left',ice)
+    if(p.damage&&!done)label(name+'  '+t('DMG')+' '+Math.round(p.damage*100)+'%',0,161,22,'left','#ffbd80')
+    if(p.hits)label(t('KILL')+'    '+pad(p.hits),0,129,23,'left',ice)
     if(p.incoming&&!done&&p.missile?.status!=='tracking')label('INCOMING',0,193,25,'left',alertRed)
     c.restore()
     if(!done){hostile(p);warning(p.missile,p)}
@@ -670,7 +672,7 @@ export function createHUD(canvas) {
       line(-148,-21,-148,44);line(148,-21,148,44)
       stroke(tone,3)
       label(stalled?'STALL':'LOW SPEED',0,-1,26,'center',tone)
-      const key=touch?'가속':'SHIFT'
+      const key=touch?t('Boost'):'SHIFT'
       label(stalled?key+'  /  '+Math.ceil(state.stallSpeed*1.16*3.6)+' KM/H':Math.round(state.speed*3.6)+' KM/H',0,26,19,'center',hot)
       c.restore()
     }
@@ -708,7 +710,7 @@ export function createHUD(canvas) {
       // Keep its silhouette clear and show the pitch arc under the heading.
       if(chase&&state.maneuver?.loop){
         const arc=Math.min(360,Math.round(state.maneuver.alpha*DEG))
-        label('LOOP '+pad(arc,3)+'°',0,top+52,22,'center',hot)
+        label(t('LOOP')+' '+pad(arc,3)+'°',0,top+52,22,'center',hot)
       }else ladder(forward?attitude:state,forward)
     }
     c.restore()

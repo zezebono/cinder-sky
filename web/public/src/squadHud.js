@@ -1,3 +1,5 @@
+import {t,language} from './i18n.js'
+
 // Slot parity identifies the team. The HUD always uses cyan for allies and
 // orange for threats, even when the local callsign belongs to RED.
 const team=slot=>slot%2?'RED':'BLUE'
@@ -9,7 +11,7 @@ const displacements=[[0,0],[36,0],[-36,0],[0,-36],[0,36],[36,-36],[-36,-36],[36,
 
 export function createSquadHUD(canvas,c,label,stroke){
   const data=canvas.dataset
-  let button,alive=0,foes=0,previous,lastTarget,lastLosses
+  let button,buttonLanguage,alive=0,foes=0,previous,lastTarget,lastLosses
   function sync(group){
     if(!group){
       if(previous){
@@ -17,6 +19,7 @@ export function createSquadHUD(canvas,c,label,stroke){
         for(const field of fields)delete data[field]
         button?.remove()
         button=null
+        buttonLanguage=undefined
       }
       return
     }
@@ -46,11 +49,14 @@ export function createSquadHUD(canvas,c,label,stroke){
       if(!flight)return
       button=document.createElement('button')
       button.id='cycleTarget'
-      button.setAttribute('aria-label','다음 적기로 표적 전환')
       button.setAttribute('aria-keyshortcuts','Tab')
       button.onclick=()=>window.dispatchEvent(new CustomEvent('rainline:target'))
       button.style.position='absolute'
       flight.append(button)
+    }
+    if(buttonLanguage!==language){
+      buttonLanguage=language
+      button.setAttribute('aria-label',t('Select next enemy'))
     }
     const box=[x,y,w,h],keys=['left','top','width','height']
     for(let i=0;i<4;i++){
@@ -90,7 +96,7 @@ export function createSquadHUD(canvas,c,label,stroke){
       c.beginPath()
       c.rect(144,-14,72,28)
       stroke('#abcbd4',1.5)
-      label(touch?'전환':'TAB',180,0,19,'center','#ecffff')
+      label(touch?t('NEXT'):'TAB',180,0,19,'center','#ecffff')
     }
     c.restore()
     if(switchable&&touch)targetButton(x+7*k,Math.max(0,y-22),(half-7)*k,44)

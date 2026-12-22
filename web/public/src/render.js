@@ -1,3 +1,4 @@
+import {t} from './i18n.js'
 import {breach} from './breach.js'
 import {damageCoat} from './scars.js'
 import {impactClip} from './impactClip.js'
@@ -28,12 +29,12 @@ import {GLTFLoader} from '../vendor/loaders/GLTFLoader.js'
 
 export const climates = [
   // Title, sun direction, color, illuminance, environment, background, bounce
-  ['맑은 낮',[.55,.65,.35],0xfff1d9,3.55,1.26,1.06,0xa8bcdb],
-  ['수면 역광',[-.233,.161,-.938],0xffe2bc,3.82,1.52,.97,0xa8bcdb],
-  ['산악 호수',[.159,.178,-.958],0xffce99,4.02,1.22,.94,0xa5b8cd],
-  ['구름 아래',[-.233,.257,-.938],0xe9eefe,1.64,2.15,.93,0xc6d4e0],
-  ['노을',[.168,.138,-.938],0xffb874,4.55,1.96,1.16,0xaa7563],
-  ['구름 사이',[-.233,.761,-.638],0xfff4df,4.12,1.54,.94,0xa2bfda]
+  ['Clear skies',[.55,.65,.35],0xfff1d9,3.55,1.26,1.06,0xa8bcdb],
+  ['Backlit lake',[-.233,.161,-.938],0xffe2bc,3.82,1.52,.97,0xa8bcdb],
+  ['Mountain lake',[.159,.178,-.958],0xffce99,4.02,1.22,.94,0xa5b8cd],
+  ['Below clouds',[-.233,.257,-.938],0xe9eefe,1.64,2.15,.93,0xc6d4e0],
+  ['Sunset',[.168,.138,-.938],0xffb874,4.55,1.96,1.16,0xaa7563],
+  ['Between clouds',[-.233,.761,-.638],0xfff4df,4.12,1.54,.94,0xa2bfda]
 ]
 export const planes = [['F-22','RAPTOR','f22'],['Su-57','FELON','su57']]
 export const vec = (...v)=>new T.Vector3(...v)
@@ -126,7 +127,7 @@ export async function createScene(canvas,start) {
 
   const clouds=await cumulus(renderer,camera,sun)
   if(options.get('volume')==='0')clouds.toggle()
-  start?.progress('산 능선과 호수에 빛을 비추고 있어요')
+  start?.progress(t('Lighting mountains and water…'))
   const range=await alpine(renderer,camera,sun,clouds,tiles)
   const probe=lighting>=4?terrainProbe(renderer,range.terrainData,lighting>=5):null
   const surface=optics(clouds,lighting>=2?range.background:null,probe)

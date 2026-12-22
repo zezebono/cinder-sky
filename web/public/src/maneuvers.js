@@ -1,3 +1,4 @@
+import {t} from './i18n.js'
 const pullKey='KeyS'
 export function pitchCommand(keys){
   const up=Number(keys.has(pullKey))+Number(keys.has('ArrowUp'))
@@ -50,24 +51,24 @@ export function instrumentPose(s){
 
 export function beginManeuver(s,move,ground){
   if(!s.flight||s.watching||s.integrity?.down)return
-  if(s.stalled)return '실속  ·  E를 놓고 Shift로 가속해 줘'
-  if(s.maneuver)return '기동이 끝나면 다시 시도해 줘'
+  if(s.stalled)return t('Stall · Release E and hold Shift to accelerate')
+  if(s.maneuver)return t('Wait for the maneuver to finish')
   const cobra=move==='cobra',limits=s.integrity?.limits
-  if((cobra?limits?.pitch:limits?.roll)>.56)return '조종면 손상으로 기동 제한'
+  if((cobra?limits?.pitch:limits?.roll)>.56)return t('Damaged controls limit this maneuver')
   if(s.speed<(cobra?100:80)||cobra&&s.speed*3.6>880)
-    return cobra?'코브라  ·  속도 360–880 km/h':'롤  ·  조금 더 가속해 줘'
-  if(cobra&&(Math.abs(s.bank)>.58||Math.abs(s.pathAngle)>.34))return '코브라  ·  먼저 수평에 가깝게 비행해 줘'
+    return cobra?t('Cobra · Maintain 360–880 km/h'):t('Roll · Increase speed')
+  if(cobra&&(Math.abs(s.bank)>.58||Math.abs(s.pathAngle)>.34))return t('Cobra · Level the wings and nose first')
   // Reserve the climb and pull-out, including the slower response of a
   // damaged jet. Hitting the world ceiling would flatten the velocity.
   if(cobra&&10000-s.altitude<(s.speed+90)*4.45/(1-.38*(limits?.pitch??0)))
-    return '코브라  ·  상승할 공간이 부족해. 고도를 낮춰 줘'
+    return t('Cobra · Not enough room to climb. Reduce altitude.')
   // Only gate the optional stunt. This never changes ordinary flight inputs.
   const heading=s.heading+s.slip
   for(let i=0;i<=12;i++){
     const d=s.speed*(cobra?2.3:2.05)*i/12
     const clearance=s.altitude+d*Math.min(0,Math.sin(s.pathAngle))-
       Math.max(0,ground(s.east-d*Math.sin(heading),s.south-d*Math.cos(heading)))
-    if(clearance<(cobra?105:62))return '지형이 가까워  ·  고도를 더 확보해 줘'
+    if(clearance<(cobra?105:62))return t('Terrain close · Gain more altitude')
   }
   s.maneuver={kind:cobra?'cobra':'roll',sign:move==='right'?-1:1,hold:0,loop:false,
     roll:0,alpha:0,rate:0,stick:cobra?s.pitchInput:s.rollInput,load:0,surge:0,recover:false}

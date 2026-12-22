@@ -1,3 +1,4 @@
+import {t} from './i18n.js'
 import {openSession} from './session.js'
 
 export function invitation(id,jet,sky){
@@ -12,7 +13,7 @@ export function invitation(id,jet,sky){
 }
 
 export function createLobby({screen,onResult,onEnd,size=0,onEliminated}){
-  let timer
+  let timer,seconds=0,error=''
   function eventReceived(event){
     switch(event.type){
       case 'queue':
@@ -20,14 +21,15 @@ export function createLobby({screen,onResult,onEnd,size=0,onEliminated}){
         screen('queue')
         break
       case 'start':{
+        seconds=3
         screen('countdown')
         if(!lobby.room)return
         const deadline=performance.now()+3000
         function tick(){
           const remaining=deadline-performance.now()
           if(remaining<=0)return screen('live')
-          const seconds=Math.ceil(remaining/1000)
-          document.querySelector('#commit span').textContent=seconds+'초 후 출격'
+          seconds=Math.ceil(remaining/1000)
+          document.querySelector('#commit span').textContent=lobby.launchLabel
           timer=setTimeout(tick,remaining-(seconds-1)*1000+1)
         }
         tick()
@@ -42,15 +44,18 @@ export function createLobby({screen,onResult,onEnd,size=0,onEliminated}){
         onResult(event)
         break
       case 'left':
-        lobby.end('친구가 방을 나갔어요.')
+        lobby.end('Your friend left the room.')
         break
       case 'error':
-        lobby.end(event.message||'연결이 끊어졌어요. 다시 접속해 주세요.')
+        lobby.end(event.message||'Connection lost. Reconnect to try again.')
         break
     }
   }
   const lobby={
-    size,count:0,room:null,invite:'',error:'',
+    size,count:0,room:null,invite:'',
+    // Keep the server message and timer state independent of the display language.
+    get error(){return error?t(error):''},
+    get launchLabel(){return t('Launch in {seconds}s',{seconds})},
     close(){
       clearTimeout(timer)
       lobby.room?.close()
@@ -60,12 +65,12 @@ export function createLobby({screen,onResult,onEnd,size=0,onEliminated}){
     },
     end(message){
       lobby.close()
-      lobby.error=message
+      error=message
       onEnd()
     },
     prepare(jet){
       lobby.close()
-      lobby.error=''
+      error=''
       lobby.room=openSession({size,jet,onEvent:eventReceived})
       return lobby.room
     },
@@ -81,7 +86,7 @@ export function createLobby({screen,onResult,onEnd,size=0,onEliminated}){
       lobby.room=openSession({id,seat,jet,onEvent(event){
         switch(event.type){
           case 'welcome':
-            if(event.jet!==jet||event.seat!==seat)return lobby.end('초대 링크의 기종이 달라요. 새 링크로 입장해 주세요.')
+            if(event.jet!==jet||event.seat!==seat)return lobby.end('Aircraft mismatch. Ask for a new invite.')
             if(seat==='host'){
               lobby.invite=invitation(id,jet,sky)
               screen('waiting')

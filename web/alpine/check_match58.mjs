@@ -1,6 +1,8 @@
 import {test} from 'node:test'
 import {registerHooks} from 'node:module'
 import assert from 'node:assert/strict'
+import {setLanguage} from '../public/src/i18n.js'
+import {koMatch} from '../public/src/ko-match.js'
 import {createMatch,describeResult} from '../public/src/match.js'
 import {pursuit} from '../public/src/pursuit.js'
 import {createFlight} from '../public/src/flight.js'
@@ -22,9 +24,9 @@ test('only a terminal event ends combat, and the first result survives later deb
   round.record('gun')
   assert.deepEqual(round.result,{won:true,cause:'missile',gun:2,missile:1,time:69.2,damage:34})
   const summary=describeResult(round.result)
-  assert.match(summary.reason,/미사일/)
+  assert.equal(summary.reason,'Missile kill')
   assert.match(summary.stats,/01:09/)
-  assert.match(summary.stats,/기총 명중 2발/)
+  assert.match(summary.stats,/Cannon hits 2/)
 })
 
 test('a fresh match has no inherited hits and distinguishes surface loss from a kill',()=>{
@@ -33,8 +35,24 @@ test('a fresh match has no inherited hits and distinguishes surface loss from a 
     assert.equal(round.result,null)
     round.finish(won,cause,{elapsed:12,damage:won?0:1})
     assert.equal(round.result.missile+round.result.gun,0)
-    assert.equal(describeResult(round.result).reason,(won?'적기 ':'내 기체 ')+(cause==='ground'?'지형':'수면')+' 충돌')
+    assert.equal(describeResult(round.result).reason,(won?'Enemy':'You')+' hit '+(cause==='ground'?'terrain':'water'))
   }
+})
+
+test('switching language preserves a confirmed result, time and hit counts',()=>{
+  const round=createMatch()
+  round.record('missile')
+  round.confirm(true,'missile',{elapsed:89.3,damage:.19})
+  const before=describeResult(round.result)
+  try{
+    setLanguage('ko')
+    const summary=describeResult(round.result)
+    assert.equal(summary.reason,koMatch['Missile kill'])
+    assert.notEqual(summary.stats,before.stats)
+    assert.deepEqual(summary.stats.match(/\d+/g),['01','29','1','0'])
+    assert.doesNotMatch(summary.stats,/[{}]/)
+  }finally{setLanguage('en')}
+  assert.deepEqual(describeResult(round.result),before)
 })
 
 test('the rival must reacquire after a ridge even in long-range duel mode',()=>{

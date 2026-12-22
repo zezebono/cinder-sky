@@ -39,9 +39,11 @@ function session(){
 
 test('flight mix is transparent at normal levels and rolls off peaks symmetrically',()=>{
   const {mix,nodes,context}=session()
-  const sum=mix.flight.output,limiter=sum.output
+  const sum=mix.radio.output,limiter=sum.output
   assert.equal(mix.flight.gain.value,1)
-  for(const bus of [mix.music,mix.effects,mix.alerts,mix.gun])assert.equal(bus.output,sum)
+  assert.equal(mix.flight.output,mix.music.output)
+  assert.equal(mix.music.output.output,sum)
+  for(const bus of [mix.effects,mix.alerts,mix.gun])assert.equal(bus.output,sum)
   assert.deepEqual(nodes.filter(x=>x.output===context.destination),[limiter.output])
   const curve=limiter.curve
   const peak=curve.at(-1)

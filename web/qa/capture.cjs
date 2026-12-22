@@ -172,7 +172,7 @@ async function capture(browser, options, result, previous) {
   const {url, out, baseline, settings} = options
   const {schedule,passes,jet,hud,viewport,bench,benchOnly,repeat} = settings
   const decoder = (previous || repeat > 1) && !benchOnly ? await browser.newPage() : null
-  const page = await browser.newPage({viewport,deviceScaleFactor:1,locale:'ko-KR'})
+  const page = await browser.newPage({viewport,deviceScaleFactor:1,locale:'en-US'})
   page.setDefaultTimeout(60000)
   let current = ''
   const fail = message => result.errors.push(current+' '+message)

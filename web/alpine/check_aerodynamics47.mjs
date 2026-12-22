@@ -115,6 +115,6 @@ for(const [plane,name] of ['F-22','Su-57'].entries()){
       }
       assert.ok(s.altitude>9700)
     }
-    assert.match(beginManeuver(start(9400),'cobra',sea),/고도/)
+    assert.match(beginManeuver(start(9400),'cobra',sea),/altitude/)
   })
 }

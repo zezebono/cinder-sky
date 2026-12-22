@@ -319,9 +319,14 @@ body.airborne.controls .veil{background:linear-gradient(#03191fbb,transparent 18
   .speedControls{left:calc(50% + 6px)}
   body.airborne #flightActions #flare{bottom:101px;left:calc(50% - 16px)}
 }
-@media(pointer:fine) and (max-width:540px){
+@media(pointer:fine) and (max-width:720px){
   body.airborne #flying #flightActions :is(#gun,#launch) :is(kbd,span){display:none}
   body.airborne #flying #flightActions :is(#gun,#launch){padding:0 9px;min-width:40px}
+  /* Keep the translated controls above the radar and clear of the ammo column. */
+  body.airborne #flying #flightActions{
+    bottom:min(calc(37vw + 10px),calc(33.5vh + 10px),205px);
+    left:clamp(110px,calc(70vw - 106px),50%)
+  }
 }
 
 /* Single sortie. Keep the live centre clear for the merge and the wreck camera. */
@@ -508,4 +513,43 @@ body.review{background:#091521;color:#edf7ff}
   #teamSizes{padding:2px}
   #teamSizes button{font-size:13px;min-width:42px}
   #formation{margin-top:6px}
+}
+
+/* Language and radio controls share the existing pause overlay. */
+#language{position:relative;font:700 12px ui-monospace,monospace;letter-spacing:.04em}
+#language::before{content:"";position:absolute;border:1px solid #ffffff80;border-radius:5px;width:27px;height:21px}
+#languageSettings{margin:17px 0;padding:13px 15px;background:#0716227d;border:1px solid #a3d8e62b;border-radius:12px;display:grid;gap:10px;font-size:14px}
+#languageSettings>label,#languageSettings>div{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#languageSettings select,#voiceTest{font:inherit;font-size:13px;font-weight:600;border-radius:7px;color:var(--accent);background:#183440;min-height:33px;padding:5px 10px;border:1px solid #93d8d548}
+#languageSettings select{min-width:130px;max-width:64%}
+#voiceTest:disabled{opacity:.4;cursor:default}
+#voiceTest:hover:not(:disabled){background:#225058}
+#languageSettings input{margin:0 5px 0 0;vertical-align:middle;accent-color:var(--accent)}
+#radioNote{color:#c7d8e4;line-height:1.5;word-break:keep-all}
+#radioCaption{position:absolute;z-index:3;left:50%;top:16%;transform:translateX(-50%);display:flex;align-items:baseline;gap:.85em;width:max-content;max-width:76vw;pointer-events:none;line-height:1.4;padding:6px 13px;background:#051a29b3;border-radius:5px;font-size:clamp(13px,1.16vw,18px);font-weight:500;word-break:keep-all;text-shadow:0 1px 3px #071420}
+#radioCaption strong{color:var(--accent);text-transform:uppercase;font-size:.83em;letter-spacing:.06em;white-space:nowrap}
+.clean #radioCaption,body.controls #radioCaption{display:none}
+@media(max-width:940px){
+  :lang(en) #practice{font-size:12px;padding-inline:8px}
+}
+@media(max-width:760px){
+  #radioCaption{top:20%;max-width:89vw}
+  body.airborne.controls header .tools{gap:0}
+  body.airborne.controls header .tools button{width:32px}
+}
+@media(max-width:460px){
+  #languageSettings{padding:10px;font-size:13px}
+  #languageSettings select{min-width:104px;padding-inline:6px}
+  #voiceTest{font-size:12px;padding-inline:7px}
+  #guide dl{grid-template-columns:1fr auto}
+  #guide dd{white-space:normal}
+}
+@media(min-width:936px){
+  #lab .labTop a{white-space:nowrap}
+  #lab .labTop select{min-width:64px}
+}
+
+@media(max-width:740px) and (orientation:portrait){
+  body.airborne.controls header #views{top:max(65px,calc(3.85vh + 48px),calc(env(safe-area-inset-top) + 48px))}
+  body.airborne:not(.controls) #radioCaption{top:max(97px,19%)}
 }

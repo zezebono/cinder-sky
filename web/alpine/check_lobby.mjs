@@ -32,5 +32,5 @@ test('online rounds report only the local loss and obey the first confirmed resu
   round.confirm(true,'missile',pilot)
   round.confirm(false,'gun',pilot)
   assert.deepEqual(round.result,{won:true,cause:'missile',gun:0,missile:1,time:65,damage:60})
-  assert.equal(describeResult({...round.result,cause:'quit'}).reason,'상대 기권')
+  assert.equal(describeResult({...round.result,cause:'quit'}).reason,'Opponent surrendered')
 })

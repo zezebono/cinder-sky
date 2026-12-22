@@ -129,7 +129,7 @@ async function tests(base) {
   await Promise.all([a.closed, b.closed]);
 
   for (const bad of [{ type: 'result', won: true }, { ...play, data: [] },
-    { ...play, data: { huge: '가'.repeat(1500) } }, { type: 'down', round: 1, cause: 'invalid' }]) {
+    { ...play, data: { huge: '\u20ac'.repeat(1500) } }, { type: 'down', round: 1, cause: 'invalid' }]) {
     const [c, d] = await pair('su57');
     await start(c, d, 1);
     d.send(bad);

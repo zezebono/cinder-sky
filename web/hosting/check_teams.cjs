@@ -177,7 +177,7 @@ async function traffic() {
 }
 async function faults() {
   for (const bad of [{ type: 'result', won: true }, { type: 'play', data: [] },
-    { type: 'play', data: { huge: '가'.repeat(1500) } }, { type: 'down', cause: 'bad' }]) {
+    { type: 'play', data: { huge: '\u20ac'.repeat(1500) } }, { type: 'down', cause: 'bad' }]) {
     const { players: [a, b], round } = await fill(1);
     b.send({ ...bad, round });
     await b.rejected();

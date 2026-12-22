@@ -1,5 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import {setLanguage} from '../public/src/i18n.js'
+import {koMatch} from '../public/src/ko-match.js'
 import {createLobby} from '../public/src/lobby.js'
 
 function setup(t,size,slot=0){
@@ -52,7 +54,7 @@ for(const size of [1,2,3])test(size+'v'+size+' prepares assets before connecting
   start(ws)
   assert.equal(room.slot,slot)
   assert.deepEqual(room.roster,roster)
-  assert.match(label.textContent,/3초/)
+  assert.equal(label.textContent,'Launch in 3s')
   ws.emit('queue',{size,count:1})
   assert.deepEqual(events,['connecting','queue','countdown'])
   lobby.close()
@@ -110,11 +112,28 @@ test('bad lineup or silent queue fails closed and leaves no active ticket',t=>{
   ws.emit('start',{size:1,slot:0,round:1,roster:[player,player]})
   assert.equal(ws.readyState,3)
   assert.equal(lobby.room,null)
-  assert.match(lobby.error,/편대/)
+  assert.match(lobby.error,/formation/)
   const retry=connect()
   retry.emit('queue',{size:1,count:1})
   t.mock.timers.tick(35000)
   assert.equal(lobby.room,null)
-  assert.match(lobby.error,/응답/)
+  assert.match(lobby.error,/not responding/)
   assert.deepEqual(events,['connecting','ended','connecting','queue','ended'])
+})
+
+test('an active countdown and a closed room keep their state across language changes',t=>{
+  const {lobby,start,events}=setup(t,2)
+  const ws=start()
+  assert.equal(lobby.launchLabel,'Launch in 3s')
+  try{
+    setLanguage('ko')
+    assert.equal(lobby.launchLabel,koMatch['Launch in {seconds}s'].replace('{seconds}','3'))
+    const message='The room closed due to inactivity.'
+    ws.emit('error',{message})
+    assert.equal(lobby.error,koMatch[message])
+    setLanguage('en')
+    assert.equal(lobby.error,message)
+    t.mock.timers.tick(60000)
+    assert.deepEqual(events,['connecting','countdown','ended'])
+  }finally{setLanguage('en')}
 })

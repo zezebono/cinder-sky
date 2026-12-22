@@ -133,7 +133,7 @@ export class DuelRoom {
     if ((seat === 'host' && players.length) ||
         (seat === 'guest' && (!owner || owner.paired || players.length !== 1))) {
       server.accept();
-      reject(server, players.length ? '이미 사용 중인 방이에요.' : '방이 닫혔거나 초대가 만료됐어요.');
+      reject(server, players.length ? 'This room is already in use.' : 'The room is closed or the invitation has expired.');
       return upgrade(client);
     }
     const jet = owner ? (owner.jet === 'f22' ? 'su57' : 'f22') : params.get('jet');
@@ -192,11 +192,11 @@ export class DuelRoom {
   publicMessage(socket, state, msg, now) {
     if (!state.live || msg.round !== state.round) return;
     if (msg.type === 'down') {
-      if (!causes.has(msg.cause)) return this.fail(socket, '잘못된 판정이에요.');
+      if (!causes.has(msg.cause)) return this.fail(socket, 'Invalid match result.');
       return this.eliminate(socket, state, msg.cause);
     }
     if (msg.type !== 'play' || !msg.data || typeof msg.data !== 'object' || Array.isArray(msg.data)) {
-      return this.fail(socket, '잘못된 비행 데이터예요.');
+      return this.fail(socket, 'Invalid flight data.');
     }
     if (now < state.playAt) return;
     const data = publicFrame(msg.data, state);
@@ -237,13 +237,13 @@ export class DuelRoom {
     const now = Date.now();
     state.budget = Math.min(BURST, state.budget + Math.max(0, now - state.last) * RATE / 1000) - 1;
     state.last = now;
-    if (state.budget < 0) return this.fail(socket, '메시지 전송이 너무 빨라요.');
+    if (state.budget < 0) return this.fail(socket, 'Messages are arriving too quickly.');
     if (typeof raw !== 'string' || raw.length > MAX_BYTES || encoder.encode(raw).length > MAX_BYTES) {
-      return this.fail(socket, '지원하지 않는 대전 메시지예요.');
+      return this.fail(socket, 'Unsupported match message.');
     }
     let msg;
     try { msg = JSON.parse(raw); } catch { /* rejected below */ }
-    if (!msg || typeof msg.type !== 'string') return this.fail(socket, '잘못된 대전 메시지예요.');
+    if (!msg || typeof msg.type !== 'string') return this.fail(socket, 'Invalid match message.');
     socket.serializeAttachment(state);
     if (msg.type === 'ping') return send(socket, { type: 'pong' });
     if (state.size) return this.publicMessage(socket, state, msg, now);
@@ -262,12 +262,12 @@ export class DuelRoom {
       }
       return;
     }
-    if (msg.type !== 'play' && msg.type !== 'down') return this.fail(socket, '허용되지 않은 대전 메시지예요.');
+    if (msg.type !== 'play' && msg.type !== 'down') return this.fail(socket, 'Match message not allowed.');
     // Frames can still be in flight just after a result or a rematch.
     if (!other || !state.live || msg.round !== state.round) return;
     if (msg.type === 'play') {
       if (!msg.data || typeof msg.data !== 'object' || Array.isArray(msg.data) || Object.keys(msg).length !== 3) {
-        return this.fail(socket, '잘못된 비행 데이터예요.');
+        return this.fail(socket, 'Invalid flight data.');
       }
       socket.serializeAttachment({ ...state, lastPlay: now });
       // Invitation rooms normally relay the original frame unchanged.
@@ -284,7 +284,7 @@ export class DuelRoom {
       }
       return other.send(raw);
     }
-    if (!causes.has(msg.cause)) return this.fail(socket, '잘못된 판정이에요.');
+    if (!causes.has(msg.cause)) return this.fail(socket, 'Invalid match result.');
     // A player can only report their own loss. First report settles both seats.
     for (const ws of [socket, other]) {
       ws.serializeAttachment({ ...ws.deserializeAttachment(), live: false });
@@ -338,7 +338,7 @@ export class DuelRoom {
     };
     for (const ws of players) {
       if (ws.readyState === WebSocket.OPEN && !ws.deserializeAttachment().finished && deadline(ws) <= now) {
-        this.fail(ws, '응답이 없어 방을 닫았어요.');
+        this.fail(ws, 'The room closed due to inactivity.');
       }
     }
     const remaining = this.players().filter(ws => !ws.deserializeAttachment().finished);

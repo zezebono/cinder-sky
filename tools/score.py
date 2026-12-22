@@ -1,4 +1,4 @@
-"""저 너머의 아침 / Morning Across the Blue
+"""Morning Across the Blue
 An original looping score for the 30-second Cinder Sky study.
 All oscillators, percussion, room responses and note events are synthesized here.
 Run with python3 tools/score.py. Also requires ffmpeg.
@@ -391,7 +391,7 @@ def mix():
     sf.write(path,y,SR,subtype='PCM_24')
     target = WORK/'sky_score.ogg'
     subprocess.run(['ffmpeg','-loglevel','error','-y','-i',str(path),'-c:a','libvorbis','-q:a','8',
-                     '-metadata','title=저 너머의 아침','-metadata','artist=Cinder Sky',str(target)],check=True)
+                     '-metadata','title=Morning Across the Blue','-metadata','artist=Cinder Sky',str(target)],check=True)
     loudness,peak,span = measure(target)
     print('PCM, OGG (LUFS-I, dBTP, LRA):',measure(path),(loudness,peak,span))
     print('RMS by second',np.round(10*np.log10(np.mean(y.reshape(30,-1)**2,axis=1)),1))

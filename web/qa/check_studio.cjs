@@ -1,6 +1,7 @@
 // UI checks are separate from performance and pixel regression runs.
 const {chromium}=require('./chrome.cjs')
 const assert=require('node:assert/strict')
+const {koStudio}=require('../public/src/ko-studio.js')
 const root=new URL(process.argv[2]||'http://127.0.0.1:8787/')
 
 async function check(browser){
@@ -18,10 +19,12 @@ async function check(browser){
     return window.__frameReady===true
   },null,{timeout:95000})
   const snap=()=>page.evaluate(()=>window.rainlineQA.snapshot())
-  await page.goto(new URL('?studio&replay=R05&t=4.25',root).href,{waitUntil:'domcontentloaded'})
+  await page.goto(new URL('?studio&replay=R05&t=4.25&lang=en',root).href,{waitUntil:'domcontentloaded'})
   await ready()
   const original=await snap()
   assert.equal(original.tick,255)
+  assert.equal(await page.locator('#runScene').textContent(),'Play')
+  assert.equal(await page.inputValue('#studioLanguage'),'en')
   const highest=original.backend==='WebGPU'?5:3
   assert.equal(original.lighting,highest)
   for(const mode of ['wire','clay','material','final']){
@@ -35,11 +38,20 @@ async function check(browser){
   for(const [width,height] of [[390,820],[1350,800]]){
     await page.setViewportSize({width,height})
     await page.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth)
-    for(const id of ['scenePick','lightPick','runScene','seekScene','measure']){
+    for(const id of ['scenePick','lightPick','runScene','seekScene','measure','studioLanguage']){
       const box=await page.locator('#'+id).boundingBox()
       assert.ok(box&&box.x>=0&&box.y>=0&&box.x+box.width<=width+1&&box.y+box.height<=height+1,id)
     }
   }
+  await page.selectOption('#studioLanguage','ko')
+  await page.waitForURL(url=>url.searchParams.get('lang')==='ko')
+  await page.waitForFunction(text=>document.getElementById('runScene')?.textContent===text,koStudio.Play)
+  await ready()
+  assert.equal(await page.inputValue('#studioLanguage'),'ko')
+  assert.equal(await page.locator('#runScene').textContent(),koStudio.Play)
+  assert.equal(new URL(await page.getAttribute('#preview iframe','src')).searchParams.get('lang'),'ko')
+  assert.equal((await snap()).tick,original.tick)
+  assert.deepEqual((await snap()).state,original.state)
   for(const stage of [0,highest]){
     await page.selectOption('#lightPick',String(stage))
     await page.waitForURL(url=>url.searchParams.get('lighting')===String(stage))
@@ -75,8 +87,9 @@ async function check(browser){
   await ready()
   const net=await snap()
   assert.ok(net.hud&&net.state.packets>0)
+  assert.equal(new URL(page.url()).searchParams.get('lang'),'ko')
   assert.deepEqual(errors,[])
-  console.log(original.backend,summary,'· R10 packets',net.state.packets,'· Studio OK')
+  console.log(original.backend,summary.split('　50 ms')[0],'· R10 packets',net.state.packets,'· Bilingual Studio OK')
 }
 
 ;(async()=>{

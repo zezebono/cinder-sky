@@ -1,3 +1,4 @@
+import {t} from './i18n.js'
 // Live arcade practice. Scene contact is the only source of a hit effect.
 import * as T from 'three'
 import {createFestival} from './festival.js'
@@ -54,7 +55,7 @@ export function createRehearsal(app,query,elements,sound,note){
     return warm??=createWreck(app,sound).then(result=>world=result).catch(error=>{
       console.warn('Debris simulation unavailable',error)
       warm=null
-      note('물리 모듈을 불러오지 못해 기본 폭발 효과를 사용해')
+      note(t('Physics module unavailable. Using basic explosion effects.'))
     })
   }
   // Free flight needs the same intact skin and debris physics as a duel.
@@ -73,7 +74,7 @@ export function createRehearsal(app,query,elements,sound,note){
   }
   function watch(){
     watching=!watching
-    note(watching?'추락 추적 켬  ·  후방 시점에서 격추하면 자동 전환':'추락 추적 끔')
+    note(watching?t('Wreck camera on · Follows a downed jet in chase view'):t('Wreck camera off'))
   }
   function unlock(){
     cue.tracking='pending'
@@ -165,7 +166,7 @@ export function createRehearsal(app,query,elements,sound,note){
     for(const key in fields){
       if(hud.dataset[key]!==String(fields[key]))hud.dataset[key]=fields[key]
     }
-    const label=enabled?'연습 종료':'록온 연습'
+    const label=enabled?t('End drill'):t('Practice')
     if(practice.textContent!==label)practice.textContent=label
     if(practice.getAttribute('aria-pressed')!==String(enabled))practice.setAttribute('aria-pressed',String(enabled))
   }
@@ -237,7 +238,7 @@ export function createRehearsal(app,query,elements,sound,note){
       if(id!==revision)return
       console.error(error)
       toggle(false)
-      note(round?'상대 기체를 불러오지 못했어. 다시 시도해 줘':'연습 기체를 불러오지 못했어. Y로 다시 시작')
+      note(round?t('Unable to load the opponent. Try again.'):t('Unable to load the practice jet. Press Y to retry.'))
     }
   }
   function bindTarget(){
@@ -258,8 +259,8 @@ export function createRehearsal(app,query,elements,sound,note){
   }
   function cycleTarget(){
     if(!squad||duel.result||pilot.integrity?.down)return
-    if(cue.phase==='outbound')return note('발사한 미사일이 추적 중이에요.')
-    if(!squad.cycle())return note('다른 적기가 없어요.')
+    if(cue.phase==='outbound')return note(t('Missile already tracking a target.'))
+    if(!squad.cycle())return note(t('No other targets available.'))
     playback=null
     bindTarget()
     sync()
@@ -611,9 +612,9 @@ export function createRehearsal(app,query,elements,sound,note){
   function play(){
     if(pilot.integrity?.down)return
     if(!light.ready){
-      if(!light.count)note(net?'FLR 0  ·  플레어 소진':'FLR 0  ·  L로 연습 다시 시작')
-      else if(cue.phase==='destroyed')note('다음 기체가 곧 등장해')
-      else if(light.phase==='idle'&&enabled)note('플레어  ·  적기 또는 미사일이 600 m 안에 있을 때')
+      if(!light.count)note(net?t('FLR 0 · Out of flares'):t('FLR 0 · Press L to restart practice'))
+      else if(cue.phase==='destroyed')note(t('Next target approaching'))
+      else if(light.phase==='idle'&&enabled)note(t('Flares · Wait until a jet or missile is within 600 m'))
       return
     }
     counts[app.plane]--

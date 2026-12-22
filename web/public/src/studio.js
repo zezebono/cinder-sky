@@ -1,3 +1,4 @@
+import {language,setLanguage,t} from './i18n.js'
 import {createReplay} from './replay.js'
 import {shots,shotOptions,passName,hz,toTick,duration} from './scenarios.js'
 
@@ -8,6 +9,7 @@ export function frameReplay(params){
 export async function openStudio(query){
   const opts=shotOptions(query),interactive=query.has('studio')
   const $=id=>document.getElementById(id)
+  document.title='CINDER SKY · '+t('Replay studio')+' · '+t(shots[opts.scene].title)
   let frame,player,busy=false,stop=false,ui
   document.body.classList.add('review')
   document.body.classList.toggle('workbench',interactive)
@@ -25,12 +27,12 @@ export async function openStudio(query){
     }
     player=null
     const url=new URL(location.pathname,location.origin)
-    for(const [k,v] of Object.entries({qaFrame:opts.scene,jet:opts.jet,sky:opts.sky,seed:opts.seed,
+    for(const [k,v] of Object.entries({qaFrame:opts.scene,lang:language,jet:opts.jet,sky:opts.sky,seed:opts.seed,
       pass:opts.pass,hud:Number(opts.hud)}))url.searchParams.set(k,v)
     if(query.get('gpu')==='gl')url.searchParams.set('gpu','gl')
     if(query.has('lighting'))url.searchParams.set('lighting',query.get('lighting'))
     frame=document.createElement('iframe')
-    frame.title='Cinder Sky · '+shots[opts.scene].title
+    frame.title='Cinder Sky · '+t(shots[opts.scene].title)
     frame.tabIndex=-1
     frame.inert=true
     frame.src=url.href
@@ -38,13 +40,13 @@ export async function openStudio(query){
     const deadline=performance.now()+90000
     while(!frame.contentWindow.rainlineQA){
       if(frame.contentWindow.__qaError)throw Error(frame.contentWindow.__qaError)
-      if(performance.now()>deadline)throw Error('장면 로딩 시간 초과')
+      if(performance.now()>deadline)throw Error(t('Scene loading timed out.'))
       await new Promise(resolve=>setTimeout(resolve,30))
     }
     player=frame.contentWindow.rainlineQA
   }
   async function task(operation){
-    if(busy)throw Error('다른 검수를 진행 중입니다.')
+    if(busy)throw Error(t('Another test is running.'))
     busy=true
     window.__frameReady=false
     ui?.busy(true)
@@ -103,50 +105,67 @@ function studioControls(options,api,play){
   panel.id='lab'
   panel.innerHTML=`
     <div class="labTop">
-      <a href="/" title="게임으로 돌아가기"><img alt="">CINDER SKY <span>STUDIO</span></a>
-      <select id="scenePick" aria-label="테스트 장면"></select>
-      <select id="airframePick" aria-label="기종"><option value="f22">F-22</option><option value="su57">Su-57</option></select>
-      <select id="skyPick" aria-label="조명 환경"></select>
-      <select id="lightPick" aria-label="조명 처리 단계" title="누적 적용되는 조명 효과"></select>
-      <div class="labTabs" role="group" aria-label="렌더링 모드">
-        <button data-pass="wire">와이어</button><button data-pass="clay">클레이</button>
-        <button data-pass="material">재질</button><button data-pass="final">최종</button>
+      <a href="/?lang=${language}" title="${t('Back to game')}"><img alt="">CINDER SKY <span>STUDIO</span></a>
+      <select id="scenePick" aria-label="${t('Scene')}"></select>
+      <select id="airframePick" aria-label="${t('Aircraft')}"><option value="f22">F-22</option><option value="su57">Su-57</option></select>
+      <select id="skyPick" aria-label="${t('Sky')}"></select>
+      <select id="lightPick" aria-label="${t('Lighting stage')}" title="${t('Each stage includes all previous lighting effects.')}"></select>
+      <div class="labTabs" role="group" aria-label="${t('Render mode')}">
+        <button data-pass="wire">${t('Wire')}</button><button data-pass="clay">${t('Clay')}</button>
+        <button data-pass="material">${t('Material')}</button><button data-pass="final">${t('Final')}</button>
       </div>
     </div>
     <div class="labBottom">
       <div class="labLine">
-        <button id="runScene">재생</button>
+        <button id="runScene">${t('Play')}</button>
         <output id="timeRead"></output>
-        <input id="seekScene" type="range" min="0" step="1" value="0" aria-label="시뮬레이션 시간">
+        <input id="seekScene" type="range" min="0" step="1" value="0" aria-label="${t('Replay time')}">
         <button id="hudCheck" aria-pressed="false">HUD</button>
-        <button id="measure">5초 측정</button>
-        <button id="exportTake" title="초기 상태, 조작, 카메라와 이벤트를 JSON으로 저장">기록 저장</button>
-        <button id="still">원본 크기 ↗</button>
+        <button id="measure">${t('Test 5 s')}</button>
+        <button id="exportTake" title="${t('Save initial state, controls, camera and events as JSON')}">${t('Save take')}</button>
+        <button id="still">${t('Full size')} ↗</button>
+        <select id="studioLanguage" aria-label="${t('Language')}" title="${t('Language')}">
+          <option value="en" lang="en">EN</option><option value="ko" lang="ko">KO</option>
+        </select>
       </div>
       <div class="labDetails"><span id="shotData"></span><span role="status" id="meter"></span></div>
     </div>`
   panel.querySelector('img').src=document.querySelector('link[rel=icon]').href
   document.body.append(panel)
   const $=id=>panel.querySelector('#'+id)
-  const label=t=>(t/hz).toFixed(2)+' s'
+  const label=tick=>(tick/hz).toFixed(2)+' s'
+  const statusLabels={
+    ground:'Ground impact',water:'Water impact',pending:'Searching',hidden:'Obscured',
+    edge:'Off screen',far:'Out of range',outside:'Outside reticle',locked:'Locked',focus:'Acquiring'
+  }
   const slider=$('seekScene'),meter=$('meter')
   slider.max=duration*hz
-  for(const [k,{title}] of Object.entries(shots))$('scenePick').add(new Option(k+'　'+title,k))
-  ;['맑은 낮','수면 역광','산악 호수','구름 아래','노을','구름 사이'].forEach((s,i)=>$('skyPick').add(new Option(s,i)))
+  for(const [k,{title}] of Object.entries(shots))$('scenePick').add(new Option(k+' · '+t(title),k))
+  ;['Clear skies','Backlit lake','Mountain lake','Below clouds','Sunset','Between clouds']
+    .forEach((s,i)=>$('skyPick').add(new Option(t(s),i)))
   $('scenePick').value=options.scene
   $('airframePick').value=options.jet
   $('skyPick').value=options.sky
   const env=new URLSearchParams(location.search)
   const grade=$('lightPick')
-  ;['기존','접촉 음영','반사','간접광','광선 추적','시간축 필터'].forEach((text,i)=>grade.add(new Option('G'+i+' · '+text,i)))
+  ;['Base','Contact shadows','Reflections','Indirect light','Ray tracing','Temporal filter']
+    .forEach((text,i)=>grade.add(new Option('G'+i+' · '+t(text),i)))
   grade.value=/^[0-5]$/.test(env.get('lighting'))?env.get('lighting'):'5'
-  const params=()=>new URLSearchParams({...(env.get('gpu')==='gl'?{gpu:'gl'}:{}),lighting:grade.value,studio:'',replay:options.scene,jet:options.jet,pass:options.pass,
+  const params=()=>new URLSearchParams({...(env.get('gpu')==='gl'?{gpu:'gl'}:{}),lighting:grade.value,lang:language,studio:'',replay:options.scene,jet:options.jet,pass:options.pass,
     t:String(options.tick/hz),sky:options.sky,seed:options.seed,hud:Number(options.hud)})
   function load(newScene){
     const p=params()
     p.set('jet',$('airframePick').value)
     p.set('sky',$('skyPick').value)
     if(newScene){p.set('replay',$('scenePick').value);p.delete('sky');p.delete('hud');p.delete('t')}
+    location.search=p
+  }
+  $('studioLanguage').value=language
+  $('studioLanguage').onchange=()=>{
+    const lang=$('studioLanguage').value
+    const p=params()
+    p.set('lang',lang)
+    setLanguage(lang)
     location.search=p
   }
   $('scenePick').onchange=()=>load(true)
@@ -173,15 +192,15 @@ function studioControls(options,api,play){
   $('runScene').onclick=async()=>{
     if(playing){await play();return}
     playing=true
-    $('runScene').textContent='정지'
+    $('runScene').textContent=t('Pause')
     try{await play()}catch(e){error(e)}
-    finally{playing=false;$('runScene').textContent='재생'}
+    finally{playing=false;$('runScene').textContent=t('Play')}
   }
   $('measure').onclick=async()=>{
-    meter.textContent='최종 화면에서 측정 중…'
+    meter.textContent=t('Measuring the final render…')
     try{
       const b=await api.benchmark(5)
-      meter.textContent=b.width+' × '+b.height+'　'+b.fps+' FPS　P95 '+b.p95Ms+' ms　50 ms 초과 '+b.hitches+'회'
+      meter.textContent=b.width+' × '+b.height+'　'+b.fps+' FPS　P95 '+b.p95Ms+' ms　'+t('Frames over 50 ms · {count}',{count:b.hitches})
     }catch(e){error(e)}
   }
   return {
@@ -199,9 +218,10 @@ function studioControls(options,api,play){
       $('hudCheck').setAttribute('aria-pressed',String(options.hud&&pass==='final'))
       slider.value=tick
       $('timeRead').value=label(tick)
+      const status=statusLabels[state.impact]??statusLabels[state.tracking]
       $('shotData').textContent=[backend,'F '+String(tick).padStart(4,'0'),Math.round(state.speed*3.6)+' km/h',
         Math.round(state.altitude)+' m',
-        state.impact!=='none'?state.impact:state.tracking==='off'?'':state.tracking].filter(Boolean).join('　/　')
+        status?t(status):''].filter(Boolean).join('　/　')
     }
   }
 }

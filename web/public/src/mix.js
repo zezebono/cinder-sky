@@ -15,13 +15,19 @@ export function createMix(context){
   limiter.curve=curve
   sum.connect(limiter).connect(master).connect(context.destination)
 
-  function bus(level){
+  function bus(level,output=sum){
     const node=context.createGain()
     node.gain.value=level
-    node.connect(sum)
+    node.connect(output)
     return node
   }
-  const flight=bus(1),music=bus(1),effects=bus(.86),gun=bus(.76),alerts=bus(1)
+  const background=bus(1),radio=bus(.84)
+  const flight=bus(1,background),music=bus(1,background),effects=bus(.86),gun=bus(.76),alerts=bus(1)
+
+  // A separate gain stage leaves warning tones and their timing untouched.
+  function radioActive(active){
+    background.gain.setTargetAtTime(active?.55:1,context.currentTime,active?.03:.18)
+  }
 
   // Repeated warning ticks renew the hold. Never turn down the warning
   // itself or the directional approach cue in the last moments of a pass.
@@ -42,5 +48,5 @@ export function createMix(context){
       bus.gain.setTargetAtTime(1,now,.07)
     }
   }
-  return {flight,music,effects,gun,alerts,mute,warn}
+  return {flight,music,effects,gun,alerts,radio,radioActive,mute,warn}
 }

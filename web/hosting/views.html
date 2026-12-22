@@ -1,17 +1,18 @@
 <!doctype html>
-<html lang="ko">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b1720">
 <link rel="icon" href="mark.svg">
-<title>CINDER SKY · 산악 호수 미리보기</title>
+<title>CINDER SKY · Mountain lake preview</title>
 <style>
 :root{color-scheme:dark;font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;--edge:clamp(20px,4vw,78px);--accent:#b8f0e1}
 *{box-sizing:border-box}
 body{margin:0;background:#0b1720;color:#fff;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;justify-content:space-between;gap:18px}
 header,footer{z-index:1;display:flex;align-items:center;justify-content:space-between;padding-inline:max(var(--edge),env(safe-area-inset-left)) max(var(--edge),env(safe-area-inset-right));text-shadow:0 2px 8px #00122466}
-header{padding-top:max(20px,4.5vh,env(safe-area-inset-top))}
+header{padding-top:max(20px,4.5vh,env(safe-area-inset-top));gap:12px}
+select{font-family:inherit;font-weight:600;font-size:13px;background:#05182388;color:inherit;border:1px solid #ffffff66;border-radius:20px;padding:0 7px;min-height:40px;cursor:pointer}
 .brand{display:flex;white-space:nowrap;align-items:center;gap:10px;font-size:clamp(14px,1.4vw,19px);font-style:italic;font-weight:700;letter-spacing:.24em}
 .brand img{width:2.16em}
 h1{font-size:clamp(14px,1.2vw,18px);letter-spacing:.02em;font-weight:550;margin:0;display:flex;align-items:center;gap:10px}
@@ -32,8 +33,10 @@ a{gap:19px;background:white;color:#0b1d26;text-decoration:none;text-shadow:none;
 a:hover{background:var(--accent)}
 .movie{background:#05182366;color:white;font-size:14px;gap:9px;border:1px solid #ffffff66;min-height:40px;padding:0 16px}
 .movie:hover{color:#081720}
-h1{margin-left:auto;margin-right:1.65em}
-@media(max-width:580px){h1{display:none}.movie{padding:0 13px;font-size:13px}}
+h1{margin-left:auto;margin-right:.75em}
+@media(max-width:680px){h1{display:none}.movie{margin-left:auto;padding:0 10px;font-size:13px}header{gap:7px}}
+@media(max-width:440px){.brand{font-size:12px;letter-spacing:.18em;gap:7px}.movie{gap:5px;font-size:12px;padding:0 8px}}
+@media(max-width:379px){header{flex-wrap:wrap}.movie{order:1;width:100%}}
 :focus-visible{outline:2px solid var(--accent);outline-offset:5px}
 @media(max-width:680px),(max-height:440px){
   nav{gap:14px}button span{display:none}button,a{font-size:14px}a{padding:0 18px;min-height:42px;gap:8px}
@@ -42,7 +45,7 @@ h1{margin-left:auto;margin-right:1.65em}
   main{position:relative;width:100%;aspect-ratio:1.26;height:auto}
   main::after{background:linear-gradient(#0b1720,transparent 15%,transparent 85%,#0b1720)}
   footer{flex-direction:column}
-  nav,a{width:min(100%,480px)}nav{justify-content:space-between}
+  nav,footer a{width:min(100%,480px)}nav{justify-content:space-between}
   button{font-size:clamp(14px,3.5vw,18px);flex-direction:column}
   button span{display:block}a{min-height:48px;font-size:16px}
 }
@@ -52,38 +55,62 @@ h1{margin-left:auto;margin-right:1.65em}
 <body>
 <header>
   <div class="brand"><img src="mark.svg" alt="">CINDER SKY</div>
-  <h1><svg width="25" height="18" viewBox="0 0 25 18" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="M1 16 10 2l9 14H1Zm13-8 3-4 7 12h-5"/></svg>산악 호수</h1>
-  <a class="movie" href="/flight.mp4"><svg width="12" height="14" viewBox="0 0 12 14" fill="currentColor" aria-hidden="true"><path d="M1 1v12l10-6Z"/></svg>비행 영상 · 16초</a>
+  <h1><svg width="25" height="18" viewBox="0 0 25 18" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="M1 16 10 2l9 14H1Zm13-8 3-4 7 12h-5"/></svg>Mountain lake</h1>
+  <a class="movie" href="/flight.mp4"><svg width="12" height="14" viewBox="0 0 12 14" fill="currentColor" aria-hidden="true"><path d="M1 1v12l10-6Z"/></svg>Flight video · 16 s</a>
+  <select id="previewLanguage" aria-label="Language">
+    <option value="en" lang="en">EN</option><option value="ko" lang="ko">KO</option>
+  </select>
 </header>
-<main aria-label="게임 화면" aria-live="polite">
-  <img src="alpine/ridge.jpg" alt="산과 호수가 한눈에 보이는 상공 비행" aria-hidden="false" fetchpriority="high">
-  <img src="alpine/lake.jpg" alt="호수를 가로지르는 저공비행" aria-hidden="true">
-  <img src="alpine/dusk.jpg" alt="노을이 비치는 호수 위의 비행" aria-hidden="true">
+<main aria-label="Game preview" aria-live="polite">
+  <img src="alpine/ridge.jpg" alt="Flying high above the lake and mountain peaks" aria-hidden="false" fetchpriority="high">
+  <img src="alpine/lake.jpg" alt="Skimming the lake" aria-hidden="true">
+  <img src="alpine/dusk.jpg" alt="Flying over the lake at sunset" aria-hidden="true">
 </main>
 <footer>
-  <nav aria-label="비행 장면">
-    <button data-view="ridge" data-url="/" aria-pressed="true"><span>01</span>산악 전경</button>
-    <button data-view="lake" data-url="/?lake" aria-pressed="false"><span>02</span>저공비행</button>
-    <button data-view="dusk" data-url="/?lake&amp;sky=4" aria-pressed="false"><span>03</span>호수의 노을</button>
+  <nav aria-label="Flight scenes">
+    <button data-view="ridge" data-url="/" aria-pressed="true"><span>01</span>Peaks</button>
+    <button data-view="lake" data-url="/?lake" aria-pressed="false"><span>02</span>Low pass</button>
+    <button data-view="dusk" data-url="/?lake&amp;sky=4" aria-pressed="false"><span>03</span>Lake sunset</button>
   </nav>
-  <a href="/">비행 시작<svg width="21" height="16" viewBox="0 0 21 16" stroke="currentColor" stroke-width="1.75" fill="none" aria-hidden="true"><path d="M1 8h18m-7-6 7 6-7 6"/></svg></a>
+  <a href="/">Start flight<svg width="21" height="16" viewBox="0 0 21 16" stroke="currentColor" stroke-width="1.75" fill="none" aria-hidden="true"><path d="M1 8h18m-7-6 7 6-7 6"/></svg></a>
 </footer>
-<script>
-const buttons=[...document.querySelectorAll('button')]
+<script type="module">
+import {bindText,language,setLanguage,t} from './src/i18n.js'
+const buttons=[...document.querySelectorAll('nav button')]
 const images=document.querySelectorAll('main img')
 const fly=document.querySelector('footer a')
+const picker=document.getElementById('previewLanguage')
+const applyText=bindText(document.body)
+const descriptions=Array.from(images,image=>image.alt)
 let current=0
+function localize(){
+  document.title='CINDER SKY · '+t('Mountain lake preview')
+  picker.value=language
+  applyText()
+  images.forEach((image,i)=>{image.alt=t(descriptions[i])})
+  select(current)
+}
+picker.onchange=()=>{
+  setLanguage(picker.value)
+  const url=new URL(location.href)
+  url.searchParams.set('lang',language)
+  history.replaceState(null,'',url)
+  localize()
+}
 function select(i){
   current=(i+buttons.length)%buttons.length
   buttons.forEach((button,k)=>{
     button.setAttribute('aria-pressed',k===current)
     images[k].setAttribute('aria-hidden',k!==current)
   })
-  fly.href=buttons[current].dataset.url
+  const target=buttons[current].dataset.url
+  fly.href=new URLSearchParams(location.search).has('lang')
+    ?target+(target.includes('?')?'&':'?')+'lang='+language:target
 }
+localize()
 buttons.forEach((button,i)=>button.onclick=()=>select(i))
 window.addEventListener('keydown',ev=>{
-  if(ev.altKey||ev.ctrlKey||ev.metaKey||!['ArrowLeft','ArrowRight'].includes(ev.key))return
+  if(ev.target===picker||ev.altKey||ev.ctrlKey||ev.metaKey||!['ArrowLeft','ArrowRight'].includes(ev.key))return
   select(current+(ev.key==='ArrowRight'?1:-1))
   buttons[current].focus()
 })

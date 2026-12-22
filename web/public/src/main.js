@@ -1,7 +1,9 @@
+import {t,language,setLanguage,bindText} from './i18n.js'
 import {passAudio} from './passAudio.js'
 import {createOrdnanceAudio} from './ordnanceAudio.js'
 import {createImpactAudio} from './impactAudio.js'
 import {createTrafficSound} from './trafficAudio.js'
+import {createRadio} from './radio.js'
 import {createMix} from './mix.js'
 import {createFlightSound} from './flightSound.js'
 import {asset} from './asset.js'
@@ -18,6 +20,9 @@ import {takeHit,repairFlight} from './integrity.js'
 import {flightTaps,beginManeuver} from './maneuvers.js'
 
 const $=id=>document.getElementById(id)
+for(const button of $('views').children)button.dataset.gallery=button.textContent
+const translateUI=bindText(document.documentElement)
+translateUI()
 const query=new URLSearchParams(location.search)
 const review=location.protocol!=='file:'&&(query.has('studio')||query.has('replay')||query.has('qaFrame')||query.has('pass'))
 const recordCues=query.has('recordCues')
@@ -39,7 +44,7 @@ const hud=createHUD($('hud'))
 if(query.get('kind')==='short')hud.switchKind()
 // Keep existing cockpit bookmarks (view=4) independent of button order.
 const views=[...$('views').children].map(button=>({
-  button,id:Number(button.dataset.view),gallery:button.textContent
+  button,id:Number(button.dataset.view),gallery:button.dataset.gallery
 }))
 const viewIds=views.map(v=>v.id)
 let app,camera,skyButtons=[],messageTimer
@@ -51,18 +56,44 @@ const pulseAudio=createBurstAudio()
 let ordnance,listenerPoint,trafficSound,impacts
 let burst,practice,audible=false,ear,mix,score,scoreGain,flightSound,suspendTimer
 const accents=new Set()
+const radio=review?null:createRadio()
+const calls={lock:'lock',painted:'painted',hostileLaunch:'inbound',stall:'stall',flare:'flare',pass:'evaded'}
+function gameLanguage(next){
+  setLanguage(next)
+  translateUI()
+  $('language').textContent=language.toUpperCase()
+  $('textLanguage').value=language
+  updateAudioLabel()
+  for(const [i,button] of skyButtons.entries()){
+    const label=t(climates[i][0])
+    button.title=label+' ('+(i+1)+')'
+    button.setAttribute('aria-label',label)
+  }
+  delete document.body.dataset.bay
+  update()
+  if(phase!=='ready')refreshMatch()
+  $('practice').textContent=t(practice.enabled?'End drill':'Practice')
+  note('')
+  radio.refresh()
+}
 function baySound(name,side,kind){
   replay?.sound(name)
-  if(audible&&!document.hidden&&!$('guide').open)
+  if(audible&&!document.hidden&&!$('guide').open){
     ordnance.play(name,side,kind,camera.state.view===4)
+    if(name==='whoosh')radio.say(kind)
+  }
 }
 function playAccent(name,side,gap,info){
   if(name==='unfold'||name==='impact'||name==='pop'||name==='splash'||name==='ground')return playCue(name)
   soundMarker(name)
   if(!audible||document.hidden||$('guide').open)return
   if(!ear||ear.state!=='running')return
-  if(name==='hit'||name==='breakup'||name==='decoy')
+  if(calls[name])radio.say(calls[name])
+  if(name==='hit'||name==='breakup'||name==='decoy'){
+    if(name==='hit')radio.say(info?.own?'damage':'hit')
+    if(name==='breakup'&&!info?.own&&['gun','missile'].includes(info?.weapon))radio.say('kill')
     return impacts.play(name,side,gap,camera.state.view===4,info)
+  }
   if(['hostileLaunch','hostileGun','graze'].includes(name))
     return ordnance.play(name,side,'medium',camera.state.view===4,gap)
   if(name!=='flare'){
@@ -134,6 +165,7 @@ function pauseEffects(){
   for(const pool of effects.values())for(const {clip} of pool)clip.pause()
 }
 function hush(fade=false){
+  radio?.reset()
   flightSound?.()
   trafficSound?.()
   impacts?.hush()
@@ -151,30 +183,30 @@ function syncBay(){
   button.dataset.busy=String(practice.busy)
   const selector=$('kind')
   selector.disabled=busy||$('switch').disabled
-  selector.querySelector('span').textContent=hud.kind==='short'?'단거리':'중거리'
-  selector.title=(hud.kind==='short'?'중거리':'단거리')+'로 전환 (Q)'
+  selector.querySelector('span').textContent=hud.kind==='short'?t('Short'):t('Medium')
+  selector.title=hud.kind==='short'?t('Switch to medium range (Q)'):t('Switch to short range (Q)')
   selector.dataset.kind=hud.kind
   const toggle=$('inspect')
   toggle.hidden=camera.state.flight||camera.state.view===4
   toggle.disabled=busy||$('switch').disabled
-  toggle.textContent=app.bay.inspecting?'무장창 닫기  ·  O':'무장창 열기  ·  O'
+  toggle.textContent=app.bay.inspecting?t('Close bay · O'):t('Open bay · O')
   toggle.setAttribute('aria-pressed',String(app.bay.inspecting))
   if(phase===document.body.dataset.bay)return
   document.body.dataset.bay=phase
-  button.querySelector('span').textContent=({idle:'발사',opening:'개방 중',open:'개방 완료',release:'발사 중',closing:'복귀 중'})[phase]
+  button.querySelector('span').textContent=({idle:t('Launch'),opening:t('Opening'),open:t('Open'),release:t('Firing'),closing:t('Closing')})[phase]
 }
 function changeKind(){
   if($('kind').disabled||$('switch').disabled)return
   hud.switchKind()
   practice.select(hud.kind)
   syncBay()
-  note(hud.kind==='short'?'단거리  ·  SRM':'중거리  ·  MRM')
+  note(hud.kind==='short'?t('Short range · SRM'):t('Medium range · MRM'))
 }
 function trigger(){
   previewOnce=false
   if($('launch').disabled||$('switch').disabled)return
   if(practice.enabled&&!practice.canPlay(hud.kind)){
-    note(round?'붉은 LOCK 표시를 기다려 줘':practice.intermission?'다음 기체가 곧 등장해':'록온 연습  ·  붉은 LOCK 표시를 기다려 줘')
+    note(round?t('Wait for a red LOCK'):practice.intermission?t('Next target approaching'):t('Practice · Wait for a red LOCK'))
     return
   }
   if(app.bay.start(hud.kind)&&practice.enabled)practice.beginRound()
@@ -192,8 +224,8 @@ function resetBay(refill=true){
 }
 const fail=err=>{
   console.error(err)
-  if(!load.hidden)progress.textContent='게임을 불러오지 못했어요. 페이지를 새로고침해 주세요.'
-  else note('파일을 열 수 없어요. 다시 시도해 주세요.')
+  if(!load.hidden)progress.textContent=t('Game failed to load. Refresh the page to retry.')
+  else note(t('Could not open the file. Try again.'))
 }
 function note(label){
   clearTimeout(messageTimer)
@@ -201,13 +233,14 @@ function note(label){
   messageTimer=setTimeout(()=>$('notice').textContent='',2000)
 }
 function emptyGun(){
-  note(lobby?'기총 잔탄 없음':'기총 잔탄 없음  ·  N 또는 L로 다시 시작')
+  note(lobby?t('Out of cannon rounds'):t('Out of cannon rounds · Press N or L to restart'))
 }
 function syncAudio(){
   if(!ear)return
   const paused=!audible||document.hidden||$('guide').open||phase==='paused'||phase==='result'||phase==='eliminated'
   clearTimeout(suspendTimer)
   mix.mute(paused)
+  radio?.audio(ear,mix,!paused)
   if(paused){
     // Fade first so pausing a loud engine cannot leave a click or a frozen
     // warning waiting to finish on the next unmute.
@@ -221,9 +254,9 @@ function syncAudio(){
     return
   }
   if(suspendTimer){pauseEffects();suspendTimer=0}
-  ear.resume().catch(()=>note('소리를 재생할 수 없어요'))
+  ear.resume().catch(()=>note(t('Unable to play sound')))
   if(score.paused)score.play().catch(error=>{
-    if(error.name!=='AbortError')note('음악을 재생할 수 없어요')
+    if(error.name!=='AbortError')note(t('Unable to play music'))
   })
 }
 function toggleAudio(){
@@ -245,14 +278,18 @@ function toggleAudio(){
       ear?.close().catch(()=>{})
       ear=null
       effects.clear()
-      return note('이 브라우저에서 소리를 켤 수 없어요')
+      return note(t('Audio is unavailable in this browser'))
     }
   }
   audible=!audible
   $('waves').setAttribute('d',audible?'M16 9q3 3 0 6m3-9q6 6 0 12':'m16 10 5 5m0-5-5 5')
-  $('audio').title=(audible?'소리 끄기':'소리 켜기')+' (M)'
-  $('audio').setAttribute('aria-label',audible?'소리 끄기':'소리 켜기')
+  updateAudioLabel()
   syncAudio()
+  if(audible)radio.say('check')
+}
+function updateAudioLabel(){
+  $('audio').title=(audible?t('Mute'):t('Enable sound'))+' (M)'
+  $('audio').setAttribute('aria-label',audible?t('Mute'):t('Enable sound'))
 }
 function mark(node,on){
   node.classList.toggle('on',on)
@@ -271,15 +308,15 @@ function update(){
   $('jet').textContent=name
   $('alias').textContent=alias
   $('other').textContent=planes[1-app.plane][0]
-  $('weather').innerHTML='<b>0'+(app.sky+1)+' / 06</b>'+climates[app.sky][0]
+  $('weather').innerHTML='<b>0'+(app.sky+1)+' / 06</b>'+t(climates[app.sky][0])
   skyButtons.forEach((b,i)=>mark(b,i===app.sky))
   views.forEach(({button,id,gallery})=>{
-    button.textContent=flight?(button.dataset.flight??gallery):gallery
-    if(flight&&app.detail&&id===0)button.textContent='확대'
+    button.textContent=t(flight?(button.dataset.flight??gallery):gallery)
+    if(flight&&app.detail&&id===0)button.textContent=t('Detail')
     mark(button,id===view)
   })
-  $('info').textContent=flight?'S 기수 올리기　 W 기수 내리기　 A D 좌우　 Shift 가속　 E 감속　 R 시점 복귀　 L 출발점':'산악 호수　　드래그로 회전　·　스크롤로 확대'
-  if(view===4&&!flight)$('info').textContent='[ 조이스틱　 ] 스로틀　 R 시선 복귀　 드래그 · 스크롤로 둘러보기'
+  $('info').textContent=flight?t('S pitch up · W pitch down · A D bank · Shift boost · E brake · R recenter · L restart'):t('Mountain Lake · Drag to rotate · Scroll to zoom')
+  if(view===4&&!flight)$('info').textContent=t('[ stick · ] throttle · R recenter · Drag or scroll to look around')
   const group=$(flight?'flightActions':'galleryActions')
   if($('loadout').parentElement!==group)group.prepend($('loadout'))
   syncBay()
@@ -290,7 +327,7 @@ function update(){
 }
 async function changePlane(){
   if(round||lobby?.room||$('switch').disabled||camera.state.integrity?.down)return
-  if(camera.state.maneuver?.loop)return note('후방 루프가 끝나면 기체를 바꿀 수 있어')
+  if(camera.state.maneuver?.loop)return note(t('Finish the loop before switching aircraft'))
   previewOnce=false
   const stayOpen=app.bay.inspecting&&!camera.state.flight
   const paired=practice.enabled
@@ -349,11 +386,13 @@ function flight(){
   if(camera.state.flight)practice.preparePlayer()
   if(inside)camera.home(4)
   update();syncAudio()
+  if(camera.state.flight&&audible)radio.say('clear')
 }
 function refreshMatch(){
   showMatch(phase,planes[app.plane][0],planes[1-app.plane][0],round,lobby)
 }
 function matchScreen(next){
+  const start=next==='live'&&phase!=='paused'
   phase=next
   quitUntil=0
   menu(false)
@@ -364,6 +403,8 @@ function matchScreen(next){
   note('')
   refreshMatch()
   if(next!=='aftermath')syncAudio()
+  if(start)radio?.say('engage')
+  if(next==='aftermath'&&round?.result)radio?.say(round.result.won?'win':'loss')
   stage.focus({preventScroll:true})
 }
 function leaveMatch(){
@@ -389,7 +430,7 @@ function briefing(online=false,size=0){
       if(size&&next==='countdown'){
         try{practice.deployTeam()}catch(error){
           console.error(error)
-          lobby.end('편대의 기체를 준비하지 못했어요. 다시 접속해 주세요.')
+          lobby.end('Could not prepare the squadron. Reconnect to try again.')
           return
         }
       }
@@ -412,8 +453,9 @@ function briefing(online=false,size=0){
       }else if(phase==='eliminated'||phase==='countdown')refreshMatch()
       else if(phase==='live'){
         const ally=event.slot%2===room.slot%2
-        const name=(ally?'아군 ':'적기 ')+(event.slot%2?'RED ':'BLUE ')+(1+Math.floor(event.slot/2))
-        note(name+(event.cause==='quit'?' 이탈':' 격추'))
+        const name=(event.slot%2?'RED ':'BLUE ')+(1+Math.floor(event.slot/2))
+        const left=event.cause==='quit'
+        note(t(ally?(left?'Ally {name} left':'Ally {name} down'):(left?'Enemy {name} left':'Enemy {name} down'),{name}))
       }
     },
     onResult({won,cause}){
@@ -441,12 +483,12 @@ async function copyInvite(){
   const invite=lobby.invite
   try{
     await navigator.clipboard.writeText(invite)
-    if(lobby?.invite===invite)note('초대 링크를 복사했어요. 친구에게 보내 주세요.')
+    if(lobby?.invite===invite)note(t('Invitation copied. Share the link with a friend.'))
   }catch{
     if(lobby?.invite!==invite)return
     link.focus()
     link.select()
-    note('선택한 링크를 복사해 친구에게 보내 주세요.')
+    note(t('Copy the selected link to invite a friend.'))
   }
 }
 function commit(){
@@ -484,7 +526,7 @@ async function engage(){
   // before taking a slot. A slow download cannot delay the other pilots.
   if(lobby?.size){
     try{await app.weather(2)}catch{
-      if(round===attempt)lobby.end('전장 환경을 준비하지 못했어요. 다시 접속해 주세요.')
+      if(round===attempt)lobby.end('Could not load the environment. Reconnect to try again.')
       return
     }
     if(round!==attempt)return
@@ -494,14 +536,14 @@ async function engage(){
   // Leaving during model or physics loading invalidates this start.
   if(round!==attempt)return
   if(!ready){
-    if(lobby)return lobby.end('기체를 불러오지 못했어요. 다시 시도해 주세요.')
+    if(lobby)return lobby.end('Could not load the aircraft. Try again.')
     briefing()
-    note('상대 기체를 불러오지 못했어. 다시 시도해 줘')
+    note(t('Unable to load the opponent. Try again.'))
     return
   }
   if(lobby){
     if(lobby.size)return lobby.connect(planes[app.plane][2],app.sky)
-    if(!lobby.room.ready())return lobby.end('준비 신호를 보내지 못했어요. 다시 연결해 주세요.')
+    if(!lobby.room.ready())return lobby.end('Ready signal failed. Please reconnect.')
     return matchScreen('armed')
   }
   matchScreen('live')
@@ -514,7 +556,7 @@ function pauseMatch(){
     quitUntil=performance.now()+2000
     menu(false)
     document.body.classList.remove('clean')
-    return note('기권하려면 2초 안에 Esc나 기권 버튼을 한 번 더 누르세요.')
+    return note(t('Press Esc or Surrender again within two seconds to confirm.'))
   }
   if(phase==='live')matchScreen('paused')
   else if(phase==='paused')matchScreen('live')
@@ -532,7 +574,7 @@ function lakePass(){
   document.body.dataset.boom='0'
   document.body.dataset.sonic='false'
   update()
-  note('호수 저공비행  ·  N 다시 시작')
+  note(t('Low pass over the lake · Press N to restart'))
 }
 function capture(){
   app.draw()
@@ -546,7 +588,7 @@ function capture(){
     context.drawImage($('hud'),0,0,stage.width,stage.height)
   }
   output.toBlob(blob=>{
-    if(!blob)return note('사진 저장 실패')
+    if(!blob)return note(t('Could not save the image'))
     const link=document.createElement('a')
     link.href=URL.createObjectURL(blob)
     link.download='Cinder-Sky-'+document.body.dataset.scene+'.png'
@@ -556,12 +598,12 @@ function capture(){
 }
 function guide(){
   if($('guide').open)$('guide').close()
-  else if(lobby&&['armed','countdown','live','aftermath'].includes(phase))note('온라인 교전 중에는 일시 정지할 수 없어요.')
+  else if(lobby&&['armed','countdown','live','aftermath'].includes(phase))note(t('Online combat cannot be paused.'))
   else{keys.clear();taps.reset();stopFire();$('guide').showModal();syncAudio()}
 }
 function full(){
   if(document.fullscreenElement)document.exitFullscreen()
-  else document.documentElement.requestFullscreen?.().catch(()=>note('전체 화면을 지원하지 않아요'))
+  else document.documentElement.requestFullscreen?.().catch(()=>note(t('Full screen is unavailable')))
 }
 function press(code,now=performance.now()){
   if(keys.has(code))return
@@ -592,6 +634,11 @@ function replayInput(key,down,now){
   if(key==='KeyZ')practice.play()
 }
 function controls(){
+  const selector=$('language')
+  selector.textContent=language.toUpperCase()
+  selector.onclick=()=>gameLanguage(language==='en'?'ko':'en')
+  $('textLanguage').value=language
+  $('textLanguage').onchange=e=>gameLanguage(e.target.value)
   $('sortie').hidden=$('combat').hidden=!!app.detail
   $('sortie').onclick=()=>briefing()
   $('combat').onclick=()=>phase==='live'?pauseMatch():briefing()
@@ -617,11 +664,11 @@ function controls(){
   soft.checked=app.soft
   soft.onchange=()=>{
     app.soft=soft.checked
-    if(!$('guide').open)note(soft.checked?'소프트 포커스 켬':'소프트 포커스 끔')
+    if(!$('guide').open)note(soft.checked?t('Soft focus on'):t('Soft focus off'))
   }
   music.onchange=()=>{
     if(ear)scoreGain.setTargetAtTime(music.checked?.23:0,ear.currentTime,.042)
-    if(!$('guide').open)note(music.checked?'배경음악 켬':'배경음악 끔  ·  비행음과 효과음만 재생')
+    if(!$('guide').open)note(music.checked?t('Music on'):t('Music off · Flight sounds and radio remain on'))
   }
   $('practice').hidden=!!app.detail
   $('practice').onclick=()=>{
@@ -630,7 +677,8 @@ function controls(){
     const on=!practice.enabled
     if(on&&![0,2,4].includes(camera.state.view))view(0)
     practice.toggle(on,false,false,false)
-    note(on?'록온 연습  ·  Q 거리 전환':'자유 비행')
+    if(on)radio.say('practice')
+    note(on?t('Lock-on practice · Q changes missile range'):t('Free Flight'))
   }
   $('flare').onclick=()=>{if(camera.state.flight&&!$('switch').disabled)practice.play()}
   for(const [id,fn] of Object.entries({kind:changeKind,launch:trigger,inspect,audio:toggleAudio,switch:()=>changePlane().catch(fail),fly:flight,exit:flight,expand:full,help:guide,close:guide,shot:capture})){
@@ -642,8 +690,8 @@ function controls(){
   views.forEach(({button,id})=>button.onclick=()=>{view(id);menu(false)})
   skyButtons=climates.map(([label],i)=>{
     const b=document.createElement('button')
-    b.title=label+' ('+(i+1)+')'
-    b.setAttribute('aria-label',label)
+    b.title=t(label)+' ('+(i+1)+')'
+    b.setAttribute('aria-label',t(label))
     const thumb=new Image()
     thumb.alt='';thumb.draggable=false;thumb.src=asset('./sky/thumb-'+i+'.jpg')
     b.append(thumb)
@@ -723,9 +771,9 @@ function controls(){
       document.body.dataset.boom='0'
       document.body.dataset.sonic='false'
       update()
-      note('산악 호수  ·  출발점')
+      note(t('Mountain Lake · Starting point'))
     },
-    KeyC:()=>note(app.toggleClouds()?'입체 구름 켬':'입체 구름 끔'),
+    KeyC:()=>note(app.toggleClouds()?t('3D clouds on'):t('3D clouds off')),
     Space:flight,KeyH:guide,KeyM:toggleAudio,KeyF:full,KeyP:capture,KeyU:clean,KeyR:()=>view(camera.state.view),
     Escape:()=>{if(document.body.classList.contains('clean'))clean();else if(document.body.classList.contains('controls'))menu(false);else if(camera.state.flight)flight();else view(0)}}
   restart.onclick=actions.KeyL
@@ -737,7 +785,8 @@ function controls(){
     const gun=mode==='aim',evade=mode==='evade'
     if(!gun||![0,2,4].includes(camera.state.view))view(0)
     practice.toggle(true,!gun,evade,gun)
-    note(gun?'기총 연습  ·  원의 중심을 적기에 맞추고 X로 연사':evade?'후방 방어  ·  ENEMY LOCK에서 급가속 / BREAK에서 롤 또는 코브라':'기총 방어 연습  ·  INCOMING 경고에 맞춰 선회')
+    radio.say('practice')
+    note(gun?t('Gunnery · Place the sight on the target and hold X'):evade?t('Defense · Accelerate at ENEMY LOCK. Roll or pull a Cobra at BREAK.'):t('Defense · Turn at INCOMING to evade cannon fire'))
   }
   $('defend').hidden=!!app.detail
   $('defend').onclick=()=>startDrill('evade')
@@ -809,10 +858,10 @@ function controls(){
   window.addEventListener('blur',cancel)
   window.addEventListener('pagehide',()=>{
     cancel()
-    if(lobby?.room)lobby.end('페이지를 벗어나 연결이 종료됐어요.')
+    if(lobby?.room)lobby.end('Leaving the page ended the connection.')
   })
-  $('guide').addEventListener('close',syncAudio)
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)cancel();syncAudio()})
+  $('guide').addEventListener('close',()=>{radio.stopPreview();syncAudio()})
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){cancel();radio.stop()};syncAudio()})
 }
 let vapour=()=>{}
 const prepared=new Set()
@@ -843,9 +892,9 @@ async function launch(){
   const sky=Math.max(0,Math.min(climates.length-1,Number(query.get('sky')??2)|0))
   const jet=query.get('jet')==='su57'?1:0
   const status=text=>{progress.textContent=text}
-  status('기체와 구름을 불러오고 있어요')
+  status(t('Loading aircraft and clouds…'))
   app=await createScene(stage,{sky,jet,progress:status})
-  status('빛과 기체 표면을 준비하고 있어요')
+  status(t('Preparing lighting and materials…'))
   await Promise.all([app.weather(sky),app.aircraft(jet)])
   camera=rig(app)
   if(review){
@@ -923,8 +972,8 @@ async function launch(){
     if(state.flight){
       const m=state.maneuver,d=$('hud').dataset
       if(m||d.maneuver!=='idle'){
-        if(m?.loop&&d.maneuver!=='loop')note('후방 루프 360°  ·  키를 놓아도 돼')
-        if(!m?.loop&&d.maneuver==='loop'&&state.stalled)note('실속  ·  E를 놓고 Shift로 가속해 줘')
+        if(m?.loop&&d.maneuver!=='loop')note(t('360° loop · Release the keys'))
+        if(!m?.loop&&d.maneuver==='loop'&&state.stalled)note(t('Stall · Release E and hold Shift to accelerate'))
         d.maneuver=m?.loop?'loop':m?.kind??'idle'
         d.turnAngle=String(Math.round((m?.roll??0)*180/Math.PI))
         d.alpha=String(Math.round((m?.alpha??0)*180/Math.PI))
@@ -997,6 +1046,7 @@ async function launch(){
       $('alt').textContent=Math.round(state.altitude)
       if(audible&&!down&&!round?.result){
         const clearance=state.altitude-app.ground(state.east,state.south)
+        if(clearance<100&&motion.y<-18*dt&&clearance*dt<-motion.y*2.6)radio.say('terrain')
         flightSound(state,app.plane,app.fx,clearance)
       }
     }
@@ -1030,6 +1080,6 @@ launch().catch(error=>{
   fail(error)
   if(review){
     window.__qaError=String(error)
-    progress.textContent='검수 화면을 준비할 수 없어요. '+error.message
+    progress.textContent=t('Replay unavailable. {reason}',{reason:error.message})
   }
 })

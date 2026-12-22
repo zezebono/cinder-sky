@@ -28,7 +28,7 @@ MEDIA = {
     *(f'alpine/{key}.jpg' for key in VIEWS),
     'sky/volume.png', 'sky/erosion.png', 'sky/veil.png',
     *(f'sky/{key}.webp' for key in ('0','1','2','3','4','marine')),
-    *(f'audio/{key}.m4a' for key in ('score','boom','shut','unfold','whoosh','impact','splash','ground')),
+    *(f'audio/{key}.m4a' for key in ('score','boom','shut','unfold','whoosh','impact','splash','ground','radio-en','radio-ko')),
     *(f'sky/thumb-{i}.jpg' for i in range(6)),
     # Retain the GLB fallback for browsers without DecompressionStream.
     *(f'models/{jet}{suffix}' for jet in ('f22','su57') for suffix in
@@ -129,9 +129,9 @@ def main():
     site = parser.parse_args().out.expanduser().absolute()
     index = read('index.html').decode()
     compare = read('views.html', Path(__file__).resolve().parent).decode()
-    entry = '<html lang="ko">'
+    entry = '<html lang="en">'
     require(index.count(entry) == 1 and '<base' not in index.lower(), 'Unexpected index template')
-    index = index.replace(entry, '<html lang="ko" data-start="flight" data-cloud="on">', 1)
+    index = index.replace(entry, '<html lang="en" data-start="flight" data-cloud="on">', 1)
     match = IMPORTMAP.search(index)
     require(match and 'src/main.js' in index, 'Missing import map or entry point')
     js = modules(json.loads(match[1])['imports'], studio=True)

@@ -1,3 +1,4 @@
+import {t} from './i18n.js'
 import {Quaternion} from 'three'
 import {createFlight,advanceFlight} from './flight.js'
 import {createNetFlight,decodeHit} from './netFlight.js'
@@ -64,7 +65,7 @@ function ridge(ground){
     if([0,100,200,300,400].every(d=>ground(x,z-d)<h-64))
       return {east:x,south:z,altitude:h+12}
   }
-  throw Error('충돌 테스트 지형을 찾지 못했어요.')
+  throw Error(t('Could not find terrain for the crash test.'))
 }
 
 export function createReplay(options){
@@ -117,7 +118,7 @@ export function createReplay(options){
   }
   async function seek(seconds,playing=false){
     const end=toTick(seconds)
-    if(end<tick)throw Error('되감기는 새 실행 환경에서 시작해야 합니다.')
+    if(end<tick)throw Error(t('Restart the scene before rewinding.'))
     while(tick<end){
       step(false)
       if(tick%120===0)await raf()
@@ -126,7 +127,7 @@ export function createReplay(options){
   }
   async function benchmark(seconds){
     const n=Number(seconds)
-    if(!Number.isFinite(n)||n<.5||n>15||tick!==0)throw RangeError('새 장면에서 0.5–15초 구간을 측정해 주세요.')
+    if(!Number.isFinite(n)||n<.5||n>15||tick!==0)throw RangeError(t('Start a new scene and measure 0.5–15 seconds.'))
     // Wall-clock frame delivery, separate from the fast offline seek. Avoid
     // screenshots, frame readback and per-frame GPU fences during measurement.
     const samples=[],end=toTick(n)
@@ -134,7 +135,7 @@ export function createReplay(options){
     const start=await raf()
     let prev=start
     do{
-      if(document.hidden)throw Error('측정 중에는 검수 창을 열어 두세요.')
+      if(document.hidden)throw Error(t('Keep the studio tab visible during the test.'))
       // Sample the same span of simulation on a slow GPU and a 120 Hz display.
       const target=Math.min(end,1+Math.floor((prev-start)*hz/1000))
       if(target===tick)app.draw()
@@ -167,7 +168,7 @@ export function createReplay(options){
     if(shot.practice){
       if(shot.practice==='network')link=network(app.plane,app.ground,mark)
       const ready=await practice.toggle(true,shot.practice==='defend',false,false,link?.round)
-      if(!ready)throw Error('교전 준비 실패')
+      if(!ready)throw Error(t('Could not prepare the engagement.'))
     }else await practice.preparePlayer()
     initial={east:s.east,south:s.south,altitude:s.altitude,speed:s.speed,heading:s.heading,view:s.view}
     pass=options.pass

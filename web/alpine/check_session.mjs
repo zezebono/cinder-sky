@@ -67,7 +67,7 @@ test('guest does not select a jet and prioritizes hit events over replaceable po
   start()
   ws.bufferedAmount=9000
   assert.equal(session.send({type:'pose'}),false)
-  assert.equal(session.send({type:'hit',large:'가'.repeat(1500)}),false)
+  assert.equal(session.send({type:'hit',large:'\u20ac'.repeat(1500)}),false)
   assert.ok(session.send({type:'hit'}))
   assert.equal(sent.length,2)
   ws.onmessage({data:'{'})
@@ -111,7 +111,7 @@ test('left is final, including when the browser closes the socket immediately af
 
 test('server rejection preserves its explanation through a subsequent disconnect',t=>{
   const {ws,events}=setup(t,'guest')
-  const message='이미 사용 중인 방이에요.'
+  const message='This room is already in use.'
   ws.emit('error',{message})
   ws.onclose()
   assert.deepEqual(events,[{type:'error',message}])
