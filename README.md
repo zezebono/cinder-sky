@@ -1,6 +1,6 @@
 # Cinder Sky
 
-[Play in your browser](https://rainline-jeju.rainline-lab.workers.dev/) · [Watch a 16-second flight](https://rainline-jeju.rainline-lab.workers.dev/flight.mp4) · [Open the replay studio](https://rainline-jeju.rainline-lab.workers.dev/?studio&replay=R05&t=4.25) · [MIT license](LICENSE)
+[Play in your browser](https://playcindersky.com/) · [Watch a 16-second flight](https://playcindersky.com/flight.mp4) · [Open the replay studio](https://playcindersky.com/?studio&replay=R05&t=4.25) · [MIT license](LICENSE)
 
 Fly an F-22 or a Su-57 through mountain passes, challenge an AI pilot, or join a 1v1, 2v2 or 3v3 online match. Cinder Sky is an independent arcade air combat game inspired by the Ace Combat series. It runs in a desktop browser using Three.js with WebGPU and a WebGL 2 fallback.
 
@@ -8,11 +8,11 @@ Fly an F-22 or a Su-57 through mountain passes, challenge an AI pilot, or join a
 
 ## Your first flight
 
-The [hosted game](https://rainline-jeju.rainline-lab.workers.dev/) starts in free flight. Press **S** to raise the nose, **W** to lower it and **A** or **D** to bank. Press **9** to challenge the AI, invite a friend or join public matchmaking.
+The [hosted game](https://playcindersky.com/) starts in free flight. Press **S** to raise the nose, **W** to lower it and **A** or **D** to bank. Press **9** to challenge the AI, invite a friend or join public matchmaking.
 
 ### Language and sound
 
-Start in [English](https://rainline-jeju.rainline-lab.workers.dev/?lang=en) or [Korean](https://rainline-jeju.rainline-lab.workers.dev/?lang=ko). On a first visit without a language link, Korean browsers open the game in Korean and all other browsers use English. Switch languages from the toolbar or press **H** to open **Controls**. Your browser remembers your settings.
+Start in [English](https://playcindersky.com/?lang=en) or [Korean](https://playcindersky.com/?lang=ko). On a first visit without a language link, Korean browsers open the game in Korean and all other browsers use English. Switch languages from the toolbar or press **H** to open **Controls**. Your browser remembers your settings.
 
 Press **M** to toggle game audio. Radio voices follow the interface language by default. In **Controls**, choose **Radio voice** to listen in either language or turn voices off. **Radio subtitles** follow the interface language, so you can fly with English voices and Korean captions. **Test radio** plays a short exchange between the tower and pilot. The game downloads only the selected voice recording when you enable audio or run the test.
 

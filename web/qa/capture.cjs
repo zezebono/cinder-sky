@@ -38,7 +38,8 @@ function options() {
   if (v.help) return
   const url = new URL(v.url ?? 'http://127.0.0.1:8000/')
   const local = ['127.0.0.1','localhost','[::1]'].includes(url.hostname)
-  const hosted = url.origin === 'https://rainline-jeju.rainline-lab.workers.dev'
+  const hosted = ['https://playcindersky.com', 'https://www.playcindersky.com',
+    'https://rainline-jeju.rainline-lab.workers.dev'].includes(url.origin)
   ensure((local || hosted) && ['http:', 'https:'].includes(url.protocol) &&
     !url.username && !url.password && !url.hash && url.pathname === '/' &&
     ['', '?gpu=gl'].includes(url.search), 'Use the loopback or official Cinder Sky root URL, optionally with ?gpu=gl')

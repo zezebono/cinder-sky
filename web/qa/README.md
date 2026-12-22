@@ -1,6 +1,6 @@
 # Cinder Sky Studio
 
-[High-speed turn](https://rainline-jeju.rainline-lab.workers.dev/?studio&replay=R05&t=4.25) · [Cockpit combat](https://rainline-jeju.rainline-lab.workers.dev/?studio&replay=R09) · [Su-57 materials](https://rainline-jeju.rainline-lab.workers.dev/?studio&replay=R05&jet=su57&pass=material)
+[High-speed turn](https://playcindersky.com/?studio&replay=R05&t=4.25) · [Cockpit combat](https://playcindersky.com/?studio&replay=R09) · [Su-57 materials](https://playcindersky.com/?studio&replay=R05&jet=su57&pass=material)
 
 ## Reproduce a scene
 
@@ -25,7 +25,7 @@ Use **Wire** to inspect mesh topology, **Clay** for shape and **Material** for s
 
 ## Compare browser lighting
 
-Compare [sunset at G0](https://rainline-jeju.rainline-lab.workers.dev/?studio&replay=R01&lighting=0) with [sunset at G5](https://rainline-jeju.rainline-lab.workers.dev/?studio&replay=R01&lighting=5), or change the lighting stage in the toolbar. Switching stages reloads the scene at the same time in the final pass. In the game URL, use `lighting=0` through `lighting=5`. Each stage includes all earlier effects.
+Compare [sunset at G0](https://playcindersky.com/?studio&replay=R01&lighting=0) with [sunset at G5](https://playcindersky.com/?studio&replay=R01&lighting=5), or change the lighting stage in the toolbar. Switching stages reloads the scene at the same time in the final pass. In the game URL, use `lighting=0` through `lighting=5`. Each stage includes all earlier effects.
 
 | Stage | Effect | Where to look |
 | --- | --- | --- |
@@ -48,7 +48,7 @@ Run all commands from the repository root with Node.js 24.15 or newer, Chrome an
 node --test web/alpine/check_*.mjs web/qa/check.cjs
 node web/qa/check_studio.cjs http://127.0.0.1:8787/
 node web/qa/check_language.cjs http://127.0.0.1:8787/
-node web/qa/capture.cjs --url https://rainline-jeju.rainline-lab.workers.dev/ --scenes all --size 1280x720 --repeat 2 --bench 5 --out results/base
+node web/qa/capture.cjs --url https://playcindersky.com/ --scenes all --size 1280x720 --repeat 2 --bench 5 --out results/base
 node web/qa/capture.cjs --url http://127.0.0.1:8787/ --scenes all --size 1280x720 --bench 5 --baseline results/base --out results/change
 node web/qa/capture.cjs --url http://127.0.0.1:8787/ --scenes R05,R08,R09 --jet su57 --passes all --repeat 2 --out results/finish
 node web/qa/capture.cjs --help

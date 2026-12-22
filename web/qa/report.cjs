@@ -40,7 +40,7 @@ function report(run, baseline) {
     if (snapshot.backend==='WebGL 2') params.set('gpu','gl')
     const grade = snapshot.lighting == null ? '' : ' · G'+snapshot.lighting
     return `<article><h3>${scene} ${shots[scene].title} · ${fmt(tick/hz)} s (tick ${tick}) · ${pass} · ${events.length} ${events.length===1?'event':'events'}
-      · <a href="https://rainline-jeju.rainline-lab.workers.dev/?${escape(params)}" target="_blank" rel="noopener noreferrer">Open in hosted studio${grade}</a></h3>
+      · <a href="https://playcindersky.com/?${escape(params)}" target="_blank" rel="noopener noreferrer">Open in hosted studio${grade}</a></h3>
       ${delta&&ref?`<div class="compare" hidden><button type="button" aria-pressed="false">Overlay</button>
         <label hidden>Baseline <input type="range" aria-label="${scene} baseline image share" min="0" max="100" value="50"> Current</label></div>`:''}
       <div class="shots">${delta&&ref?shot(ref+'/'+file,'Baseline '+label):''}${shot(file,'Current '+label+grade)}</div>
