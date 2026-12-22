@@ -23,7 +23,11 @@ async function player(browser,url,locale){
 
 async function test(browser){
   const {koMatch}=await import('../public/src/ko-match.js')
-  const host=await player(browser,new URL('?match&jet=f22',base),'en-US')
+  const host=await player(browser,base,'en-US')
+  await waitFor(host,'ready')
+  assert.equal(await host.getAttribute('#soloMode','aria-pressed'),'true')
+  assert.equal(await host.getAttribute('body','data-scene'),'f22-2-0')
+  assert.equal(await host.innerText('#commit span'),'Start Duel')
   await host.click('#onlineMode')
   await host.click('#commit')
   await waitFor(host,'waiting')

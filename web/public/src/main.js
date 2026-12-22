@@ -37,7 +37,11 @@ const taps=flightTaps()
 const controlView=['stick','throttle'].includes(query.get('controls'))?query.get('controls'):null
 // Older bookmarks and portable builds used "harbour" for the low pass.
 const lowPass=query.has('lake')||query.has('harbour')||start==='lake'||start==='harbour'
-if((start==='maneuvers'||query.has('maneuvers')||start==='flight'||lowPass||query.has('duel')||query.has('flare'))&&!query.has('inspect')&&!controlView)query.set('fly','')
+// Keep shared flight views working when the hosted home page opens the briefing.
+const flightView=start==='match'&&['view','course','sky','jet','damage','clean','panel','prism'].some(key=>query.has(key))
+const flightStart=start==='flight'||start==='maneuvers'||lowPass||flightView||query.has('maneuvers')||query.has('duel')||query.has('flare')
+if(flightStart&&!query.has('inspect')&&!controlView)query.set('fly','')
+const homeBriefing=start==='match'&&!query.has('fly')&&!query.has('inspect')&&!controlView
 const stage=$('stage'),load=$('load'),progress=$('progress')
 const restart=$('restart')
 const hud=createHUD($('hud'))
@@ -423,6 +427,8 @@ function briefing(online=false,size=0){
   previewOnce=false
   app.bay.cancel()
   view(0)
+  // Leave room for the lake and the orders below the aircraft.
+  camera.zoom(.65)
   if(online)lobby=createLobby({
     size,
     screen(next){
@@ -927,7 +933,7 @@ async function launch(){
       lobby.connect(planes[app.plane][2],app.sky,join)
     }
   }
-  else if(query.has('match')&&!app.detail)briefing()
+  else if((query.has('match')||homeBriefing)&&!app.detail)briefing()
   else if(query.has('fly')){
     const current=camera.state.view
     if(lowPass&&!query.has('duel')&&!query.has('flare'))lakePass()

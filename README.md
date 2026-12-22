@@ -8,7 +8,9 @@ Fly an F-22 or a Su-57 through mountain passes, challenge an AI pilot, or join a
 
 ## Your first flight
 
-The [hosted game](https://playcindersky.com/) starts in free flight. Press **S** to raise the nose, **W** to lower it and **A** or **D** to bank. Press **9** to challenge the AI, invite a friend or join public matchmaking.
+The [hosted game](https://playcindersky.com/) opens on the **AI Duel** screen. Press **Enter** to fly the F-22 against a Su-57 or **G** to swap aircraft. Choose **Public Match** or **Invite Friend** to play online.
+
+For [free flight](https://playcindersky.com/?fly), select **Hangar** and press **Space**. Press **S** to raise the nose, **W** to lower it and **A** or **D** to bank. Press **9** to return to the duel menu.
 
 ### Language and sound
 

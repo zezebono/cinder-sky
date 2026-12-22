@@ -131,7 +131,7 @@ def main():
     compare = read('views.html', Path(__file__).resolve().parent).decode()
     entry = '<html lang="en">'
     require(index.count(entry) == 1 and '<base' not in index.lower(), 'Unexpected index template')
-    index = index.replace(entry, '<html lang="en" data-start="flight" data-cloud="on">', 1)
+    index = index.replace(entry, '<html lang="en" data-start="match" data-cloud="on">', 1)
     match = IMPORTMAP.search(index)
     require(match and 'src/main.js' in index, 'Missing import map or entry point')
     js = modules(json.loads(match[1])['imports'], studio=True)
