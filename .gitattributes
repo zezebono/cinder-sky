@@ -1,0 +1,12 @@
+* text=auto eol=lf
+# Library checksums cover the upstream bytes, including upstream whitespace.
+/web/public/vendor/** -text -whitespace
+/web/qa/firey-exhaust.patch -text
+*.bin binary
+*.glb binary
+*.dat binary
+*.jpg binary
+*.png binary
+*.webp binary
+*.mp4 binary
+*.m4a binary

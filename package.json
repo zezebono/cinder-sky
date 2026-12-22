@@ -1,0 +1,22 @@
+{
+  "name": "cinder-sky",
+  "private": true,
+  "type": "module",
+  "description": "Browser-based arcade air combat over a mountain lake, built with Three.js and WebGPU.",
+  "license": "MIT",
+  "repository": "github:zezebono/cinder-sky",
+  "engines": { "node": ">=24.15" },
+  "scripts": {
+    "start": "python3 web/serve.py --port 8080",
+    "build": "python3 web/hosting/public.py --out dist",
+    "dev:online": "npm run build && node web/hosting/check_duel.cjs --serve dist 8787",
+    "test": "node --test \"web/alpine/check_*.mjs\" web/qa/check.cjs",
+    "test:online": "node web/hosting/check_duel.cjs && node web/hosting/check_teams.cjs",
+    "verify:vendor": "python3 web/qa/libraries.py --offline"
+  },
+  "devDependencies": {
+    "miniflare": "5.20261217.1",
+    "playwright-core": "1.66.1",
+    "ws": "8.23.4"
+  }
+}

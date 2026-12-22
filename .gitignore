@@ -1,0 +1,27 @@
+.godot/
+.tools/
+build/
+results/
+__pycache__/
+*.pyc
+.DS_Store
+
+# Dependencies, local configuration and generated builds
+node_modules/
+dist/
+dist-previous-*/
+.wrangler/
+.cache/
+.env
+.env.*
+.dev.vars*
+*.log
+*.key
+*.pem
+/wrangler.jsonc
+/README-LOCAL.md
+
+# Local asset intermediates
+*.blend*
+/web/model/maps/
+/presentation/

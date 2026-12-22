@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>CINDER SKY · 산악 호수</title>
+<meta name="theme-color" content="#152838">
+<link rel="icon" href="mark.svg">
+<link rel="stylesheet" href="./src/screen.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.webgpu.js","three/webgpu":"./vendor/three.webgpu.js","three/tsl":"./vendor/three.tsl.js"}}</script>
+</head>
+<body>
+<canvas id="stage" tabindex="0" aria-label="드래그로 기체 회전, 스크롤로 확대"></canvas>
+<canvas id="hud" hidden aria-label="비행 시간과 거리, 비행 경로, 기체 상태"></canvas>
+<div class="veil"></div>
+<header id="toolbar">
+  <div class="brand"><img src="mark.svg" width="39" alt="">CINDER SKY</div>
+  <nav id="views" aria-label="카메라">
+    <button data-view="0" data-flight="추적" class="on">전체</button><button data-view="1" data-flight="측면">캐노피</button><button data-view="2" data-flight="전방">후면</button><button data-view="4" title="콕핏 시점 (I)" aria-keyshortcuts="I">콕핏</button>
+  </nav>
+  <div class="tools">
+    <button id="audio" aria-label="소리 켜기" title="소리 켜기 (M)"><svg><path d="M3 9h4l5-4v14l-5-4H3z"/><path id="waves" d="m16 10 5 5m0-5-5 5"/></svg></button>
+    <button id="shot" aria-label="이미지 저장" title="이미지 저장 (P)"><svg><path d="M3 7h4l2-3h6l2 3h4v13H3Z"/><circle cx="12" cy="13" r="4"/></svg></button>
+    <button id="expand" aria-label="전체 화면" title="전체 화면 (F)"><svg><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg></button>
+    <button id="help" aria-label="조작법" title="조작법 (H)"><svg><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4.6 2.5c-1 .7-1.6.8-1.6 2.4M12 17v-.2"/></svg></button>
+  </div>
+</header>
+<main id="panel">
+  <section class="id">
+    <div class="name"><strong id="jet">F-22</strong> <span id="alias">RAPTOR</span></div>
+    <button id="switch" title="기종 전환 (G)" aria-label="기종 전환"><svg><path d="m15 6-6 6 6 6"/></svg><span id="other">Su-57</span><svg><path d="m9 6 6 6-6 6"/></svg></button>
+  </section>
+  <div class="actions" id="galleryActions">
+  <div id="loadout" role="group" aria-label="미사일 선택과 발사">
+  <button id="kind" title="단거리로 전환 (Q)" aria-keyshortcuts="Q">
+    <span>중거리</span><kbd>Q</kbd>
+  </button>
+  <button id="launch" title="미사일 발사 (J)" aria-keyshortcuts="J">
+    <svg viewBox="0 0 24 24"><path d="M5 14 15 4l5-1-1 5L9 18l-4-4ZM4 19l-2 2m6-1-2 2M2 16l2-2"/></svg>
+    <span>발사</span><kbd>J</kbd>
+  </button>
+  </div>
+  <button id="fly"><svg><path d="M5 4 20 12 5 20Z" fill="currentColor" stroke="none"/></svg><span>자유 비행</span></button>
+  <button id="sortie" aria-keyshortcuts="9" title="AI 교전, 공개 매칭 또는 친구 초대 (9)">공중전</button>
+  </div>
+  <section class="skies" aria-label="조명 환경"><div id="weather"></div><div id="skyChoices"></div></section>
+</main>
+<footer><span id="info">드래그로 회전　·　스크롤로 확대　·　더블클릭으로 원위치</span><span id="stats"></span></footer>
+<section id="flying" hidden>
+  <button id="combat" aria-keyshortcuts="9" title="AI 교전, 공개 매칭 또는 친구 초대 (9)">공중전</button>
+  <button id="practice" aria-keyshortcuts="Y" aria-pressed="false" title="록온 연습 전환 (Y)">록온 연습</button>
+  <button id="hudRange" aria-label="비행 경로 범위 전환" title="비행 경로 범위 전환 (T)" aria-keyshortcuts="T"></button>
+  <button id="hudMenu" aria-expanded="false" aria-controls="toolbar" title="비행 메뉴" aria-label="비행 메뉴"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+  <div class="instruments"><span><small>속도</small><b id="speed"></b> km/h</span><span><small>고도</small><b id="alt"></b> m</span></div>
+  <div class="actions" id="flightActions">
+    <button id="flare" title="플레어 (Z)" aria-label="플레어" aria-keyshortcuts="Z">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 2 2 2-2m-2-2v4M11 4l1 5 1-5M10 6h4m3 3 2 2 2-2m-2-2v4M8 14l3 7m1-9v8m4-6-3 7"/></svg>
+      <span>플레어</span><kbd>Z</kbd>
+    </button>
+    <button id="gun" title="기총 · 누르고 있으면 연사 (X)" aria-label="기총 연사" aria-pressed="false" aria-keyshortcuts="X">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 15 9-9m-7 14L19 6m-9 15 9-9" stroke-width="2"/><path d="m14 4 1-1m6 1 1-1m-1 7 1-1"/></svg>
+      <span>기총</span><kbd>X</kbd>
+    </button>
+  </div>
+  <button id="exit">비행 종료</button>
+  <div class="speedControls" role="group" aria-label="속도 조절">
+    <button id="brake" data-key="KeyE" aria-label="누르고 있는 동안 감속" aria-keyshortcuts="E">감속</button>
+    <button id="throttle" data-key="ShiftLeft" aria-label="누르고 있는 동안 가속">가속</button>
+  </div>
+  <div class="touch"><button data-key="KeyA">←</button><button data-key="KeyD">→</button><button data-key="KeyW">↑</button><button data-key="KeyS">↓</button></div>
+</section>
+<section id="duel" hidden aria-label="공중전">
+  <div id="matchMenu">
+    <nav id="matchModes" hidden aria-label="대전 방식">
+      <button id="soloMode" aria-pressed="true">AI 교전</button>
+      <button id="publicMode" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>공개 매칭</button>
+      <button id="onlineMode" aria-pressed="false">친구 초대</button>
+    </nav>
+    <div id="teamSizes" role="group" aria-label="팀 구성" hidden>
+      <button data-size="1" aria-pressed="false">1:1</button>
+      <button data-size="2" aria-pressed="false">2:2</button>
+      <button data-size="3" aria-pressed="false">3:3</button>
+    </div>
+  </div>
+  <div class="brief">
+    <div class="mission">
+      <div id="operation">산악 호수　/　1:1 교전</div>
+      <h2 id="outcome" aria-live="polite"></h2>
+      <p id="objective"></p>
+      <div id="formation" hidden></div>
+      <input id="inviteLink" hidden aria-label="친구 초대 링크" readonly spellcheck="false">
+    </div>
+    <div class="orders">
+      <button id="swapJet" aria-keyshortcuts="G">기종 전환 <kbd>G</kbd></button>
+      <button id="commit" aria-keyshortcuts="Enter"><span></span><kbd>Enter</kbd></button>
+      <button id="leaveMatch">격납고</button>
+    </div>
+  </div>
+  <div id="bindings"></div>
+</section>
+<div id="notice" role="status"></div>
+<div id="load"><img src="mark.svg" alt=""><div>CINDER SKY</div><span id="progress">산악 호수를 불러오고 있어요</span><i></i></div>
+<button id="restart" aria-keyshortcuts="L" hidden>다시 비행</button>
+<dialog id="guide"><button id="close" aria-label="닫기">×</button><h2>조작법</h2>
+<p class="practiceHelp"><b>공중전　9</b>　G로 기종을 선택하고 Enter로 시작하세요. TGT LOCK에서 J로 발사하고, 적기와 교차한 뒤에는 지도와 화면 가장자리의 화살표를 따라 선회하세요. AI 교전에서는 Esc로 일시 정지, L로 재도전합니다.</p>
+<p class="practiceHelp"><b>공개 매칭</b>　1:1, 2:2, 3:3 중 하나를 선택하고 매칭을 시작하세요. 같은 인원 구성을 선택한 플레이어가 모두 모이면 자동으로 팀이 배정됩니다. Tab으로 표적을 바꿀 수 있습니다. 아군은 공격할 수 없으며 마지막까지 기체가 남은 팀이 승리합니다.</p>
+<p class="practiceHelp"><b>친구 초대</b>　방을 만들고 친구 한 명에게 초대 링크를 보내세요. 두 사람이 준비를 마치면 1:1 교전이 시작됩니다. 온라인에서는 일시 정지할 수 없으며 Esc를 연속 두 번 누르면 기권합니다.</p>
+<p class="practiceHelp"><b>뒤를 잡혔을 때</b>　적기가 가까이 따라붙고 속도가 충분하면 E로 2~3초 감속한 뒤 놓으세요. 적기가 옆으로 지나가면 공격할 기회입니다. 거리가 멀면 A나 D로 크게 선회하거나 Shift로 가속해 거리를 벌리세요. LOW SPEED가 뜨면 감속을 멈추세요. 이미 발사된 미사일은 록온이 풀려도 계속 날아옵니다.</p>
+<label class="practiceHelp"><input id="music" type="checkbox" checked aria-keyshortcuts="8"> 배경음악　8</label>
+<label class="practiceHelp"><input id="soft" type="checkbox" checked aria-keyshortcuts="0"> 소프트 포커스　0</label>
+<p class="practiceHelp">M으로 소리를 켜고 끕니다. 비행 중 8을 누르면 음악 없이 엔진과 기류, 효과음을 들을 수 있습니다. 다시 누르면 음악도 들립니다.</p>
+<p class="practiceHelp">지형 자동 회피는 꺼져 있습니다. 산이나 수면에 닿으면 추락합니다. <b>LOW SPEED</b>는 저속 경고입니다. <b>STALL</b>이 뜨면 E를 놓고 Shift로 가속해 표시된 속도를 넘기세요. 회복할 고도가 필요합니다. 추락하면 L로 다시 시작하세요.</p>
+<p class="practiceHelp" id="maneuverHelp"><b>360° 롤</b>　A 또는 D를 빠르게 두 번 누르면 좌우로 한 바퀴 구릅니다.<br><b>코브라 급상승</b>　360–880 km/h로 수평 비행 중 E를 누른 채 W를 빠르게 두 번 짧게 누르세요.<br><b>후방 루프 360°</b>　코브라의 두 번째 W를 0.5초 이상 누르세요. 후방 루프 표시가 뜨면 두 키를 놓으세요. 기수가 뒤로 넘어가고 하강한 뒤 수평으로 돌아옵니다. 방향키와 화면 조작도 같습니다.</p>
+<button id="defend" aria-keyshortcuts="Shift+Y">미사일 회피 연습　Shift + Y</button>
+<p class="practiceHelp">ENEMY LOCK이 뜨면 지형 뒤로 숨거나 급선회하세요. 속도 차이가 벌어지는 급가속도 효과가 있습니다. LOCK BROKEN은 적기의 추적 해제입니다. 이미 발사된 미사일은 계속 날아옵니다. MISSILE이 BREAK로 바뀌면 롤이나 코브라를 시작하세요. 미사일이 600 m 이내에 있으면 Z로 플레어도 쓸 수 있습니다. L로 다시 시도하세요.</p>
+<button id="aimPractice" aria-keyshortcuts="7">기총 조준 연습　7</button>
+<p class="practiceHelp">근거리에서 녹색 조준원이 자동으로 나타납니다. 중심점을 적기에 겹치고 원이 붉어지면 X로 연사하세요. 바깥 호가 길수록 탄이 도달하는 데 오래 걸립니다. L로 다시 시도하세요.</p>
+<button id="gunDefend">기총 방어 연습</button>
+<p class="practiceHelp">INCOMING이 뜨면 선회해 적의 기총을 피하세요. DMG 아래 기체의 빨간 점은 피탄 위치, 빨간 면은 손상 부위입니다. 옆의 막대가 길수록 해당 기능의 제약이 큽니다. L로 기체를 복구하고 다시 출발할 수 있습니다.</p>
+<button id="inspect" hidden aria-keyshortcuts="O">무장창 열기 · O</button>
+<dl><dt>회전 · 확대</dt><dd>드래그 · 스크롤 / 두 손가락</dd>
+<dt>카메라 초기화</dt><dd>더블클릭 / R</dd>
+<dt>입체 구름 켜기 · 끄기</dt><dd>C</dd>
+<dt>기종 · 환경</dt><dd>G · 1 – 6</dd>
+<dt>시점 변경 · 콕핏</dt><dd>V · I</dd>
+<dt>콕핏 둘러보기 · 시선 복귀</dt><dd>드래그 · R</dd>
+<dt>조이스틱 · 스로틀 확대</dt><dd>[ · ]</dd>
+<dt>Su-57 계기판 확대</dt><dd>K</dd>
+<dt>비행 중 기총 · 길게 누르면 연사</dt><dd>X</dd>
+<dt>중거리 MRM · 단거리 SRM 전환</dt><dd>Q</dd>
+<dt>비행 중 록온 연습 켜기 · 끄기</dt><dd>Y</dd>
+<dt>추락 추적 켜기 · 끄기 (비행 중 후방 시점)</dt><dd>O</dd>
+<dt>플레어 연출 · 연습 중 600 m 이내</dt><dd>Z</dd>
+<dt>선택한 미사일 발사</dt><dd>J</dd>
+<dt>비행 시작 · 종료</dt><dd>Space</dd>
+<dt>비행 중 상승 · 하강</dt><dd>W · S / ↑ · ↓</dd>
+<dt>비행 중 좌우 기울기</dt><dd>A · D / ← · →</dd>
+<dt>산악 호수 출발점으로 복귀</dt><dd>L</dd>
+<dt>호수 저공비행</dt><dd>N</dd>
+<dt>비행 경로 범위 전환</dt><dd>T · 지도 누르기</dd>
+<dt>가속 · 감속 (누르는 동안)</dt><dd>Shift · E</dd>
+<dt>음속 통과 효과</dt><dd>Shift 길게 · 소리 M</dd>
+<dt>인터페이스 숨기기 · 복원</dt><dd>U / 화면 길게 누르기</dd>
+<dt>소리 · 사진 저장</dt><dd>M · P</dd></dl>
+<p class="practiceHelp">록온 연습에서 TGT LOCK이 뜨면 J나 발사 버튼을 누르세요. M으로 소리를 켜면 내 록온은 상승음, 적의 록온은 낮아지는 경고음으로 구분할 수 있습니다. 상대가 급선회하거나 가속하면 LOCK LOST가 표시될 수 있습니다. 왼쪽 아래 지도에서 주황색 기체가 상대입니다. 적 미사일은 노란색이고 통과하면 하늘색으로 바뀝니다. 기호가 겹칠 때는 연결선 끝의 점이 실제 위치입니다. T로 지도를 확대할 수 있습니다. 기총이 닿으면 상대 기체가 일부 파손되고, 잔해와 충돌하면 내 기체의 DMG가 올라갑니다. O로 추락 추적을 켜면 격추 후 지면이나 수면에 닿을 때까지 시점이 잔해를 따라갑니다. L로 처음부터 다시 시작할 수 있습니다. 게임 내 록온 거리는 중거리 2,400 m, 단거리 900 m입니다.</p>
+<details id="credits"><summary>Cinder Sky · 소스 코드와 크레딧</summary>
+<p><a href="https://github.com/zezebono/cinder-sky" target="_blank" rel="noopener">GitHub에서 소스 보기</a> · <a href="https://github.com/zezebono/cinder-sky/blob/main/LICENSE" target="_blank" rel="noopener">MIT 라이선스</a></p>
+<p>렌더링에는 Three.js를 사용합니다. © 2010–2026 three.js authors · <a href="./vendor/LICENSE" target="_blank" rel="noopener">MIT</a></p>
+<p>산맥과 호수는 비행을 위해 절차적으로 생성한 가상의 지형입니다. 숲과 수면의 분위기는 <a href="https://patch.gg/rehan/sierra-water" target="_blank" rel="noopener">Sierra Water</a>를 참고했습니다.</p>
+<p>추락하는 기체와 파편의 물리 계산에 Jolt Physics와 JoltPhysics.js를 사용합니다. <a href="./vendor/jolt-LICENSE.txt" target="_blank" rel="noopener">MIT</a></p>
+<p>애프터버너 화염에 FireyJS를 사용합니다. © 2026 Max Liebscher and FireyJS contributors · <a href="./vendor/firey/LICENSE.txt" target="_blank" rel="noopener">MIT</a></p>
+<p>구름과 지형 렌더링은 <a href="https://github.com/felixpy/tailfin" target="_blank" rel="noopener">Tailfin</a>에서 영감을 받았습니다. © 2026 Felix Yang · <a href="./jeju/TAILFIN-LICENSE.txt" target="_blank" rel="noopener">MIT</a></p>
+</details></dialog>
+<script type="module" src="./src/main.js"></script>
+</body></html>

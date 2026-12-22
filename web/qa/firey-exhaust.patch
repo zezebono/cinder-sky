@@ -1,0 +1,48 @@
+--- a/src/exhaust.js
++++ b/src/exhaust.js
+@@ -58,7 +58,9 @@
+   float t=fyTime.x;
+   float throttle=clamp(fyTime.y*detail.w,0.0,1.35);
+   float pressure=fyWind.z;
+-  float phase=localPos.w*.034;
++  // Rainline: negative phase opts a flat thrust nozzle into the rectangular
++  // profile. Its absolute value still seeds the individual stream.
++  float phase=abs(localPos.w)*.034;
+   float stretch=.135+.865*sqrt(throttle);
+   float alive=smoothstep(.0,.11,throttle);
+   float flicker=.964+.056*fyZ.x+.172*fyZ.y;
+@@ -67,7 +69,9 @@
+   float a=dot(ray.xz,ray.xz);
+   if(a>.000001 && fyTime.w!=5.0){
+     float farY=max(origin.y,origin.y+span*ray.y)/stretch;
+-    float cutoff=min(.5,.217+farY*(.362+.411*(1.0-pressure)));
++    // A sea-level jet has a much narrower envelope than a vacuum plume.
++    // Leave clearance for the square lip, downstream mixing and expansion.
++    float cutoff=min(.5,.224+farY*(RAINLINE_SPREAD+.411*(1.0-pressure)));
+     float projection=dot(origin.xz,ray.xz);
+     float discriminant=projection*projection-a*(dot(origin.xz,origin.xz)-cutoff*cutoff);
+     if(discriminant<=0.0){return vec4(0.0);}
+@@ -135,7 +139,11 @@
+     bell=bell*(1.0+(.013+.092*unstable)*shearPulse+.049*fyZ.y);
+     aperture=bell;
+     vec2 u=p+(.012+.185*unstable)*(shear.xw+vortices.xy*.47);
+-    float normalized=length(u)/bell;
++    // The jet rolls up from a rounded rectangle to a rounder far wake.
++    vec2 square=u*u;
++    float section=mix(length(u),sqrt(sqrt(dot(square,square))),
++      (1.0-step(0.0,localPos.w))*(1.0-smoothstep(.06,.62,y)));
++    float normalized=section/bell;
+     float mantle=normalized+noise*(.043+1.41*unstable)+detailEddy.y*(.018+unstable*.39);
+     float spine=exp(-normalized*normalized*4.67);
+     float core=(1.0-smoothstep(.35,1.0,mantle))*exp(-y*2.39);
+@@ -285,8 +293,9 @@
+ })
+ export function exhaustBody(kind, count) {
+   const wide=kind==='hall'||kind==='vacuum'
+-  const steps=count<24?(wide?29:22):count<48?(wide?46:38):64
++  const steps=count<24?(kind==='afterburner'?14:wide?29:22):count<48?(wide?46:38):64
+   // Leave the loop bound constant for both graphics backends.
+   return (start + exhaustKernels[kind] + end)
++    .replace('RAINLINE_SPREAD',kind==='afterburner'?'.114':'.362')
+     .replaceAll('STEPS',steps+'.0').replaceAll('COUNT',String(steps))
+ }

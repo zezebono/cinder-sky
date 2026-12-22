@@ -1,0 +1,8 @@
+#!/bin/zsh
+set -eu
+cd "$(dirname "$0")/.."
+bin="${BLENDER:-$PWD/.tools/web/Blender.app/Contents/MacOS/Blender}"
+if [[ ! -x "$bin" ]]; then bin="/Applications/Blender.app/Contents/MacOS/Blender"; fi
+if [[ ! -x "$bin" ]]; then echo 'Set BLENDER to the path of the Blender 4.5 executable.'; exit 1; fi
+export BLENDER_USER_CONFIG="$PWD/.tools/web/config"
+exec "$bin" --background --factory-startup --python-exit-code 1 "$@"
