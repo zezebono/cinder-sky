@@ -30,17 +30,17 @@ function climb(self,ground){
 
 export function createDuelPilot(random=Math.random){
   const pose={}
-  let direction,commit,evade,alert,rest,flareWait,flares,inbound,release,circle,extend,previous,reverse
+  let direction,commit,evade,alert,rest,flareWait,flares,inbound,release,circle,extend,previous,reverse,returning
   function reset(){
     direction=1
     commit=evade=alert=rest=flareWait=release=circle=extend=0
     flares=6
-    inbound=false
+    inbound=returning=false
     previous=null
     Object.assign(pose,{roll:0,pitch:0,brake:false,boost:false,move:'approach',flash:false})
   }
   reset()
-  function step(dt,locked,playing,_near,target,self,ground,missileGap=Infinity,breakaway=null){
+  function step(dt,locked,playing,_near,target,self,ground,missileGap=Infinity,breakaway=null,boundary=null){
     pose.flash=false
     flareWait=Math.max(0,flareWait-dt)
     rest=Math.max(0,rest-dt)
@@ -135,6 +135,26 @@ export function createDuelPilot(random=Math.random){
       speed=185+(breakaway.speed-185)*carry
       pose.move=carry>.5?'flyby':'reposition'
     }
+    // Start a bank before the edge. Keep the turn committed as braking
+    // reduces the lead distance. Never steer the aircraft by editing its pose.
+    if(boundary){
+      const {outside,margin,turn}=boundary
+      const error=Math.abs(turn)
+      const thin=clamp((self.altitude-4500)/4500,0,1)
+      const turnDistance=Math.max(800,self.speed*5)+800*thin
+      if(outside||margin<turnDistance&&error>Math.PI/2)returning=true
+      else if(margin>700&&error<1.05)returning=false
+      if(returning){
+        extend=circle=commit=evade=0
+        roll=error>2.8&&Math.abs(self.bank)>.4?Math.sign(self.bank):stick(4.6*(turn-self.yawRate*.56))
+        // Tighten an urgent reversal with pitch, then regain energy on
+        // the inward leg. Terrain clearance and stall recovery win below.
+        const urgency=clamp(1-margin/(2.5*self.speed),0,1)
+        pitch=error>1.75?(.08+.5*urgency)*(1-thin):0
+        speed=error>1.7?Math.max(156,self.stallSpeed*1.65):outside?310:210
+        pose.move='return'
+      }
+    }else returning=false
     const floor=climb(self,ground)
     if(floor>pitch){
       pitch=floor

@@ -124,6 +124,10 @@ async function tests(base) {
   a.send({ type: 'down', round: 2, cause: 'quit' });
   await a.receive({ type: 'result', round: 2, won: false, cause: 'quit' });
   await b.receive({ type: 'result', round: 2, won: true, cause: 'quit' });
+  await start(a, b, 3);
+  b.send({ type: 'down', round: 3, cause: 'boundary' });
+  await a.receive({ type: 'result', round: 3, won: true, cause: 'boundary' });
+  await b.receive({ type: 'result', round: 3, won: false, cause: 'boundary' });
   a.close();
   await b.receive({ type: 'left' });
   await Promise.all([a.closed, b.closed]);
@@ -153,7 +157,7 @@ async function tests(base) {
   const waiting = host('su57');
   await waiting.receive({ type: 'welcome', seat: 'host', jet: 'su57' });
   await rejected(waiting);
-  console.log('Duel WebSocket checks passed including rematch, rejection, disconnect and idle cleanup.');
+  console.log('Duel WebSocket checks passed including rematch, boundary loss, rejection, disconnect and idle cleanup.');
 }
 
 async function main() {

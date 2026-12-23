@@ -32,7 +32,9 @@ function planBreakaway(s,self,x,y,z,d,side,forced){
 // Terrain and aircraft share the same east/south coordinates. Only test the
 // interior of the segment: the aircraft contact tests own its endpoints.
 export function screened(ground,s,dx,dy,dz){
-  const n=Math.min(144,Math.max(2,Math.ceil(Math.hypot(dx,dz)/10)))
+  if(ground.screened)return ground.screened(s,dx,dy,dz)
+  // Procedural practice surfaces may only provide a height function.
+  const n=Math.min(2048,Math.max(2,Math.ceil(Math.hypot(dx,dz)/2)))
   for(let i=1;i<n;i++){
     const f=i/n
     if(ground(s.east+f*dx,s.south+f*dz)>=s.altitude+f*dy)return true
@@ -112,7 +114,8 @@ export function pursuit(cue,sound){
       Math.abs(s.normalG-1)>4.5||Math.abs(s.bank)>(trailing?.77:.97)&&Math.abs(s.bankRate??0)>.32
     const accelerating=s.acceleration>12&&(trailing||s.speed-self.speed>2.4)
     const braking=trailing&&s.acceleration< -9
-    const stress=dodge?'evade':braking?'brake':turning?'turn':accelerating?'accel':''
+    // Hidden inputs must not change the next acquisition window.
+    const stress=covered||blind?'':dodge?'evade':braking?'brake':turning?'turn':accelerating?'accel':''
     const limit=dodge ? .165 : turning&&trailing ? .24 : turning ? .31 : .32
     strain=stress?Math.min(1,strain+h/limit):Math.max(0,strain-3*h)
     // Commit to the old pass instead of mirroring every speed change.
@@ -182,4 +185,29 @@ export function pursuit(cue,sound){
   return {reset,observe,warn,get blind(){return blind},
     get breakaway(){return breakaway},
     get target(){return known?estimate:null},get armed(){return attackTime>=1.64}}
+}
+
+// Only uninterrupted visibility builds a lock. Brief glimpses between
+// successive ridges cannot restore the old solution or replay its tone.
+export function trackContact(cue,dt,side,rise){
+  const held=cue.locked
+  cue.lost=Math.max(0,cue.lost-dt)
+  const outside=Math.hypot(side/.212,rise/.21)>1
+  // The camera controls the edge indicator. The nose controls the radar.
+  if(cue.covered||cue.distance>cue.limit||outside){
+    if(cue.covered&&(cue.progress>0||cue.clearDelay>0))cue.clearDelay=.14
+    cue.progress=0
+    cue.locked=false
+    cue.tracking=cue.covered?'hidden':cue.off?'edge':cue.distance>cue.limit?'far':'outside'
+    if(held){cue.breaks++;cue.lost=.72}
+  }else{
+    const delay=Math.min(dt,cue.clearDelay||0)
+    cue.clearDelay=(cue.clearDelay||0)-delay
+    cue.progress=Math.min(1,cue.progress+(dt-delay)/.46)
+    cue.locked=cue.progress>=1-1e-10
+    if(cue.locked)cue.progress=1
+    cue.tracking=cue.locked?'locked':'focus'
+    if(!held&&cue.locked)cue.lost=0
+  }
+  return !held&&cue.locked
 }

@@ -1,7 +1,7 @@
 // The hot part of the column is a depth-sorted set of drifting volumes.
 // Small and distant wisps stay in the existing inexpensive sprite batch.
 import * as T from 'three'
-import {fixedFlow,visibleMetres} from './groundFire.js'
+import {fixedFlow,visibleMetres,metalGap} from './groundFire.js'
 
 const capacity=40
 const {smoothstep:fade}=T.MathUtils
@@ -11,6 +11,7 @@ function smokeMaterial(sun,terrainDepth){
   const m=new T.MeshBasicNodeMaterial({name:'Soot in sunlight',transparent:true,
     depthWrite:false,toneMapped:false,fog:false})
   const bound=attribute('sootBound','vec4'),state=attribute('sootState','vec4')
+  const first=attribute('sootA','vec4'),last=attribute('sootB','vec4')
   m.positionNode=bound.xyz.add(positionGeometry.mul(bound.w))
   m.fragmentNode=Fn(()=>{
     const age=state.x,seed=state.y,opacity=state.z,heat=state.w
@@ -36,7 +37,9 @@ function smokeMaterial(sun,terrainDepth){
       const d=edge.length().sub(clouds).toVar()
       const mass=d.smoothstep(.39,.82).oneMinus().mul(p.length().smoothstep(.72,1).oneMinus())
         .mul(clouds.mul(1.53).add(.85).max(0))
-      const alpha=mass.mul(step).mul(opacity).mul(-2.82).exp().oneMinus().toVar()
+      const gap=metalGap(p.mul(bound.w),first,last.xyz)
+      const open=mix(1,gap.smoothstep(.015,.39),last.w)
+      const alpha=mass.mul(open).mul(step).mul(opacity).mul(-2.82).exp().oneMinus().toVar()
       // Skylight wraps the cap. Toward the light, the remaining soot
       // between this sample and the edge of the billow casts a soft shadow.
       const face=edge.dot(sun.xyz).add(curl.x.mul(.4)).add(fine.y.mul(.24))
@@ -67,6 +70,7 @@ export function createGroundSmoke(scene,terrainDepth){
     return a
   }
   const bound=buffer('sootBound'),state=buffer('sootState')
+  const first=buffer('sootA'),last=buffer('sootB')
   const mesh=new T.Mesh(geometry,smokeMaterial(direction,terrainDepth))
   mesh.name='Ash • rolling smoke'
   mesh.frustumCulled=mesh.visible=false
@@ -83,6 +87,12 @@ export function createGroundSmoke(scene,terrainDepth){
     const p=q.local
     bound.setXYZW(used,p.x,p.y,p.z,scale)
     state.setXYZW(used,q.age,q.phase,strength,q.heat*(1-fade(q.age,.18,.86)))
+    // Young soot wraps around the source. Older billows drift independently.
+    if(q.obstacle&&q.age<1.3){
+      const {a,b,radius}=q.obstacle
+      first.setXYZW(used,a.x-q.p.x,a.y-q.p.y,a.z-q.p.z,radius)
+      last.setXYZW(used,b.x-q.p.x,b.y-q.p.y,b.z-q.p.z,1-fade(q.age,.52,1.3))
+    }else last.setXYZW(used,0,0,0,0)
     used++
   }
   function finish(){
@@ -94,6 +104,7 @@ export function createGroundSmoke(scene,terrainDepth){
         direction.value.set(p.x/l,p.y/l,p.z/l,Math.min(1,sun.intensity*.29))
       }
       bound.needsUpdate=state.needsUpdate=true
+      first.needsUpdate=last.needsUpdate=true
     }
     used=0
   }

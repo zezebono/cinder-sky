@@ -14,7 +14,7 @@ async function player(browser,url,locale){
   const page=await context.newPage()
   page.on('pageerror',e=>errors.push(e.message))
   await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:90000})
-  await page.waitForSelector('#load',{state:'hidden',timeout:90000})
+  await page.waitForSelector('body[data-backend] #load[hidden]',{state:'attached',timeout:90000})
   assert.equal(await page.getAttribute('html','lang'),locale.split('-')[0])
   console.log(await page.getAttribute('meta[name="rainline-release"]','content'),
     await page.getAttribute('body','data-backend'),await page.getAttribute('body','data-scene'))

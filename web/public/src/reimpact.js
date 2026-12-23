@@ -11,12 +11,31 @@ const v=(...a)=>new T.Vector3(...a)
 export const metalSurface={track:true,restitution:.075,friction:.87,angular:1.38}
 export const proxyScale=.66
 
+// Gather the two packed formats used by the aircraft directly. Leave
+// interleaving, half floats and other normalization rules to Three.
+function gather(a,ids,count,ordered){
+  const n=a.itemSize,src=a.array,out=new Float32Array(count*n)
+  if(!a.isInterleavedBufferAttribute&&src instanceof Float32Array&&!a.normalized){
+    if(ordered)out.set(src.subarray(0,out.length))
+    else for(let i=0,k=0;i<count;i++){
+      const start=ids[i]*n
+      for(let j=0;j<n;j++)out[k++]=src[start+j]
+    }
+  }else if(!a.isInterleavedBufferAttribute&&src instanceof Uint16Array&&a.normalized&&!a.isFloat16BufferAttribute){
+    for(let i=0,k=0;i<count;i++){
+      const start=ids[i]*n
+      for(let j=0;j<n;j++)out[k++]=src[start+j]/65535
+    }
+  }else for(let i=0;i<count;i++)for(let j=0;j<n;j++)out[n*i+j]=a.getComponent(ids[i],j)
+  return new T.BufferAttribute(out,n)
+}
+
 // Clone only vertices used by this shard. Airborne panels can still index
 // a shared, aircraft-wide attribute. Never bend or dispose those buffers.
 export function compact(src,matrix){
   const g=ownCut(new T.BufferGeometry())
   const attr=src.attributes.position
-  const ids=new Uint32Array(attr.count)
+  const ids=new Int32Array(Math.min(attr.count,src.index?.count??attr.count))
   let count=0,ordered=true
   if(src.index){
     const ix=src.index.array,indices=new ix.constructor(ix.length)
@@ -33,19 +52,13 @@ export function compact(src,matrix){
     g.setIndex(new T.BufferAttribute(indices,1))
   }else for(;count<attr.count;count++)ids[count]=count
   g.groups=src.groups.map(x=>({...x}))
-  const map=src.userData.sourceIndex,sourceIndex=new Int32Array(count)
-  for(let i=0;i<count;i++)sourceIndex[i]=map?map[ids[i]]:ids[i]
-  g.userData.sourceIndex=sourceIndex
   for(const [key,a] of Object.entries(src.attributes)){
-    const n=a.itemSize
-    // Sliced panels are already compact and in first-use order. Keep an
-    // independent copy for the next fold, including any source seams.
-    const b=new T.BufferAttribute(new Float32Array(count*n),n)
-    if(ordered&&!a.isInterleavedBufferAttribute&&a.array instanceof Float32Array&&!a.normalized){
-      b.array.set(a.array.subarray(0,count*n))
-    }else for(let i=0;i<count;i++)for(let j=0;j<n;j++)b.array[n*i+j]=a.getComponent(ids[i],j)
-    g.setAttribute(key,b)
+    g.setAttribute(key,gather(a,ids,count,ordered))
   }
+  // A panel may keep only a few vertices from the aircraft-wide buffer.
+  const map=src.userData.sourceIndex
+  if(map)for(let i=0;i<count;i++)ids[i]=map[ids[i]]
+  g.userData.sourceIndex=ids.length===count?ids:ids.slice(0,count)
   return g.applyMatrix4(matrix)
 }
 

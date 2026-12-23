@@ -22,6 +22,7 @@
     <button id="audio" aria-label="Enable sound" title="Enable sound (M)"><svg><path d="M3 9h4l5-4v14l-5-4H3z"/><path id="waves" d="m16 10 5 5m0-5-5 5"/></svg></button>
     <button id="shot" aria-label="Save image" title="Save image (P)"><svg><path d="M3 7h4l2-3h6l2 3h4v13H3Z"/><circle cx="12" cy="13" r="4"/></svg></button>
     <button id="expand" aria-label="Full screen" title="Full screen (F)"><svg><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg></button>
+    <button id="padHelp" aria-label="Gamepad controls" title="Gamepad controls (L3)" aria-controls="guide" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h8q4 0 5 5l1 6q.5 5-3.5 3L15 15H9l-3.5 4Q1.5 21 2 16l1-6q1-5 5-5Z"/><path d="M5.5 10h4m-2-2v4m8-1h.1m2.5-2h.1"/></svg></button>
     <button id="help" aria-label="Controls" title="Controls (H)"><svg><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4.6 2.5c-1 .7-1.6.8-1.6 2.4M12 17v-.2"/></svg></button>
   </div>
 </header>
@@ -52,22 +53,33 @@
   <button id="hudRange" aria-label="Change radar range" title="Change radar range (T)" aria-keyshortcuts="T"></button>
   <button id="hudMenu" aria-expanded="false" aria-controls="toolbar" title="Flight menu" aria-label="Flight menu"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
   <div class="instruments"><span><small>Speed</small><b id="speed"></b> km/h</span><span><small>Altitude</small><b id="alt"></b> m</span></div>
-  <div class="actions" id="flightActions">
-    <button id="flare" title="Flares (Z)" aria-label="Flares" aria-keyshortcuts="Z">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 2 2 2-2m-2-2v4M11 4l1 5 1-5M10 6h4m3 3 2 2 2-2m-2-2v4M8 14l3 7m1-9v8m4-6-3 7"/></svg>
-      <span>Flares</span><kbd>Z</kbd>
-    </button>
-    <button id="gun" title="Hold to fire the cannon (X)" aria-label="Fire cannon" aria-pressed="false" aria-keyshortcuts="X">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 15 9-9m-7 14L19 6m-9 15 9-9" stroke-width="2"/><path d="m14 4 1-1m6 1 1-1m-1 7 1-1"/></svg>
-      <span>Gun</span><kbd>X</kbd>
-    </button>
-  </div>
   <button id="exit">End flight</button>
-  <div class="speedControls" role="group" aria-label="Speed controls">
-    <button id="brake" data-key="KeyE" aria-label="Hold to slow down" aria-keyshortcuts="E">Brake</button>
-    <button id="throttle" data-key="ShiftLeft" aria-label="Hold to accelerate">Boost</button>
+  <div id="pilotControls">
+    <div id="tiltShortcuts">
+      <button id="tiltQuick" type="button"></button>
+      <button id="tiltOff" type="button" aria-label="Turn off tilt controls" title="Turn off tilt controls"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M7 6a8 8 0 1 0 10 0"/></svg></button>
+    </div>
+    <div class="speedControls" role="group" aria-label="Speed controls">
+      <button id="brake" data-key="KeyE" aria-label="Hold to slow down" aria-keyshortcuts="E">Brake</button>
+      <button id="throttle" data-key="ShiftLeft" aria-label="Hold to accelerate">Boost</button>
+    </div>
+    <div id="touchStunts" role="group" aria-label="Special maneuvers">
+      <button data-stunt="left" aria-label="Roll left" title="Roll left"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8a9 9 0 1 1-.5 7M4 3v5h5M6.5 14l5.5-3 5.5 3M12 11V8"/></svg></button>
+      <button data-stunt="cobra" aria-label="Cobra · Hold for a loop" title="Cobra · Hold for a loop">COBRA</button>
+      <button data-stunt="right" aria-label="Roll right" title="Roll right"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8a9 9 0 1 1-.5 7M4 3v5h5M6.5 14l5.5-3 5.5 3M12 11V8"/></svg></button>
+    </div>
+    <div class="actions" id="flightActions">
+      <button id="flare" title="Flares (Z)" aria-label="Flares" aria-keyshortcuts="Z">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 2 2 2-2m-2-2v4M11 4l1 5 1-5M10 6h4m3 3 2 2 2-2m-2-2v4M8 14l3 7m1-9v8m4-6-3 7"/></svg>
+        <span>Flares</span><kbd>Z</kbd>
+      </button>
+      <button id="gun" title="Hold to fire the cannon (X)" aria-label="Fire cannon" aria-pressed="false" aria-keyshortcuts="X">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 15 9-9m-7 14L19 6m-9 15 9-9" stroke-width="2"/><path d="m14 4 1-1m6 1 1-1m-1 7 1-1"/></svg>
+        <span>Gun</span><kbd>X</kbd>
+      </button>
+    </div>
+    <div class="touch"><button data-key="KeyA">←</button><button data-key="KeyD">→</button><button data-key="ArrowUp">↑</button><button data-key="ArrowDown">↓</button></div>
   </div>
-  <div class="touch"><button data-key="KeyA">←</button><button data-key="KeyD">→</button><button data-key="ArrowUp">↑</button><button data-key="ArrowDown">↓</button></div>
 </section>
 <section id="duel" hidden aria-label="Combat">
   <div id="matchMenu">
@@ -80,6 +92,11 @@
       <button data-size="1" aria-pressed="false">1:1</button>
       <button data-size="2" aria-pressed="false">2:2</button>
       <button data-size="3" aria-pressed="false">3:3</button>
+      <button id="browseRooms" aria-haspopup="dialog" aria-controls="rooms"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h1m3 0h10M3 10h1m3 0h10M3 15h1m3 0h10"/></svg>Browse Rooms</button>
+    </div>
+    <div id="padHint" hidden>
+      <svg viewBox="0 0 24 20" aria-hidden="true"><path d="M6 4h12q2 0 3 4l1.5 6q.4 3-2.5 2.5L16 13H8l-4 3.5Q1 17 1.5 14L3 8q1-4 3-4Z"/><path d="M5.5 8.5h4m-2-2v4m8-1h.1m2.5-2h.1"/></svg>
+      <span><kbd>A</kbd>Confirm</span><span><kbd>B</kbd>Back</span><span><kbd>Y</kbd>Switch Jet</span><span><kbd>L3</kbd>Gamepad</span>
     </div>
   </div>
   <div class="brief">
@@ -102,7 +119,84 @@
 <div id="notice" role="status"></div>
 <div id="load"><img src="mark.svg" alt=""><div>CINDER SKY</div><span id="progress">Loading Mountain Lake…</span><i></i></div>
 <button id="restart" aria-keyshortcuts="L" hidden>Fly again</button>
+<dialog id="rooms" aria-labelledby="roomTitle">
+  <div class="roomHead">
+    <div>
+      <div id="roomMap"></div>
+      <h2 id="roomTitle" dir="auto" tabindex="-1"></h2>
+    </div>
+    <button id="roomRefresh"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 8a6.4 6.4 0 1 0 .2 4M16 3v5h-5"/></svg>Refresh</button>
+    <button id="roomCopy"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 7h7a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2ZM3 12V5a2 2 0 0 1 2-2h7"/></svg>Copy Invite</button>
+    <button id="roomClose" aria-label="Close">×</button>
+  </div>
+  <p id="roomNotice" role="status" hidden></p>
+  <input id="roomLink" aria-label="Invitation link" spellcheck="false" readonly hidden>
+  <section id="roomBrowser">
+    <p id="roomEmpty" role="status"></p>
+    <ul id="roomList"></ul>
+    <form id="roomForm" novalidate>
+      <div class="roomOptions">
+        <div class="roomIdentity">
+          <label for="roomName">Room name</label>
+          <div class="roomEntry">
+            <input id="roomName" type="text" required autocomplete="off" aria-describedby="roomNotice">
+            <button id="roomSuggest" type="button" aria-label="Suggest a room name">Suggest</button>
+          </div>
+        </div>
+        <fieldset id="roomMode">
+          <legend>Match type</legend>
+          <div class="roomChoices">
+            <label><input type="radio" name="mode" value="teams" checked><span>Teams</span></label>
+            <label><input type="radio" name="mode" value="survival"><span>Survival</span></label>
+          </div>
+        </fieldset>
+        <fieldset id="roomCapacity">
+          <legend>Team size</legend>
+          <div class="roomChoices">
+            <label><input type="radio" name="capacity" value="2" checked><span>1v1</span></label>
+            <label><input type="radio" name="capacity" value="4"><span>2v2</span></label>
+            <label><input type="radio" name="capacity" value="6"><span>3v3</span></label>
+          </div>
+        </fieldset>
+      </div>
+      <div class="roomActions">
+        <label><input type="checkbox" id="roomPrivate">Private · Invite link only</label>
+        <button id="roomCreate" class="roomPrimary">Create Room</button>
+      </div>
+    </form>
+  </section>
+  <section id="roomPending" hidden>
+    <p role="status">Connecting to the match server.</p>
+    <button id="roomCancel">Cancel</button>
+  </section>
+  <section id="roomLobby" hidden>
+    <div id="roomRoster" aria-live="polite"></div>
+    <div class="roomOptions">
+      <fieldset id="roomTeam">
+        <legend>Your team</legend>
+        <div class="roomChoices">
+          <label><input type="radio" name="team" value="0"><span>Blue</span></label>
+          <label><input type="radio" name="team" value="1"><span>Red</span></label>
+        </div>
+      </fieldset>
+      <p id="roomRule" hidden>The last pilot flying wins.</p>
+      <fieldset id="roomJet">
+        <legend>Select Jet</legend>
+        <div class="roomChoices">
+          <label><input type="radio" name="jet" value="f22"><span>F-22</span></label>
+          <label><input type="radio" name="jet" value="su57"><span>Su-57</span></label>
+        </div>
+      </fieldset>
+    </div>
+    <p id="roomProgress" role="status"></p>
+    <div class="roomActions">
+      <button id="roomLeave">Leave Room</button>
+      <button id="roomReady" class="roomPrimary"></button>
+    </div>
+  </section>
+</dialog>
 <dialog id="guide"><button id="close" aria-label="Close">×</button><h2>Controls</h2>
+<h2 id="padTitle">Gamepad controls</h2>
 <section id="languageSettings">
   <label><span>Language</span><select id="textLanguage" translate="no">
     <option value="en" lang="en">English</option><option value="ko" lang="ko">Korean</option>
@@ -117,6 +211,115 @@
   </div>
   <small id="radioNote" role="status">AI-generated voices · Press M in flight for sound.</small>
 </section>
+<details id="tiltSettings" class="controlSettings">
+  <summary>Tilt controls</summary>
+  <p id="tiltStatus" role="status"></p>
+  <div class="tiltOptions">
+    <button id="tiltToggle" type="button"></button>
+    <button id="tiltCenter" type="button">Set neutral</button>
+  </div>
+  <div class="controlTuning">
+    <label for="tiltSensitivity">Sensitivity</label>
+    <input type="range" id="tiltSensitivity" min="0.5" max="1.6" step="0.05" value="1">
+    <output id="tiltValue" for="tiltSensitivity"></output>
+  </div>
+  <label><input type="checkbox" id="tiltInvert">Invert pitch</label>
+  <p>Tilt to pitch and bank. Tap COBRA to pitch up sharply or hold for a full loop.</p>
+</details>
+<details id="padSettings" class="controlSettings">
+  <summary><span>Gamepad</span> <span id="padStatus" role="status"></span></summary>
+  <div class="padMap">
+    <svg class="padArt" aria-hidden="true" viewBox="0 0 310 208">
+      <defs>
+        <linearGradient id="padShell" x2="0" y2="1"><stop stop-color="#436075"/><stop offset=".5" stop-color="#223e52"/><stop offset="1" stop-color="#122939"/></linearGradient>
+        <g id="padHalf">
+          <rect x="51" y="5" width="44" height="20" rx="8"/>
+          <rect x="40" y="29" width="65" height="19" rx="8"/>
+          <path d="M46 105l-13 74" stroke="#122735" fill="none" stroke-width="3"/>
+        </g>
+        <g id="padStick">
+          <circle r="25" fill="#102333" stroke="#648397"/>
+          <circle r="19" fill="#325065" stroke="#9cb9c8" stroke-width="1.4"/>
+          <circle r="14" fill="#182f42"/>
+        </g>
+      </defs>
+      <path d="M74 49q81 10 162 0c27-4 40 11 47 39l16 83c5 32-16 38-39 13l-35-40H85l-35 40c-23 25-44 19-39-13l16-83c7-28 20-43 47-39Z" fill="url(#padShell)" stroke="#86a9be" stroke-width="1.7"/>
+      <g fill="#214a52" stroke="currentColor"><use href="#padHalf"/><use href="#padHalf" transform="translate(310 0) scale(-1 1)"/></g>
+      <g fill="#142a39" stroke="#a6d1de"><path d="M61 111h12v12h12v12H73v12H61v-12H49v-12h12Z"/>
+        <circle cx="155" cy="79" r="11"/><rect x="119" y="74" width="14" height="10" rx="4"/><rect x="177" y="74" width="14" height="10" rx="4"/>
+      </g>
+      <path d="m149 81 12-7-6 10-1-5-5 2" fill="currentColor"/>
+      <use href="#padStick" x="66" y="82"/><use href="#padStick" x="194" y="123"/>
+      <g fill="#0e2537" stroke="#759aac"><circle cx="243" cy="66" r="11"/><circle cx="243" cy="108" r="11"/><circle cx="222" cy="87" r="11"/><circle cx="264" cy="87" r="11"/></g>
+      <g fill="currentColor" text-anchor="middle">
+        <text data-pad-key="6" x="73" y="20">L2</text><text data-pad-key="7" x="237" y="20">R2</text><text data-pad-key="4" x="73" y="43">L1</text><text data-pad-key="5" x="237" y="43">R1</text>
+        <text data-pad-key="16" x="66" y="87">L</text><text data-pad-key="17" x="194" y="128">R</text>
+        <text data-pad-key="3" x="243" y="71" fill="#ffdb84">Y</text><text data-pad-key="1" x="264" y="92" fill="#ffaaa1">B</text><text data-pad-key="0" x="243" y="113">A</text><text data-pad-key="2" x="222" y="92" fill="#8ecfff">X</text>
+      </g>
+    </svg>
+    <div class="padGroup">
+      <h3>Flight &amp; camera</h3>
+      <dl>
+        <dt data-pad-key="16">L</dt><dd>Pitch and bank</dd>
+        <dt data-pad-key="17">R</dt><dd>Look around</dd>
+        <dt data-pad-key="8">View</dt><dd>Cycle camera</dd>
+        <dt data-pad-key="6">L2</dt><dd>Brake</dd>
+        <dt data-pad-key="7">R2</dt><dd>Boost</dd>
+      </dl>
+    </div>
+    <div class="padGroup">
+      <h3>Weapons</h3>
+      <dl>
+        <dt data-pad-key="4">L1</dt><dd>Hold for cannon fire</dd>
+        <dt data-pad-key="5">R1</dt><dd>Launch missile</dd>
+        <dt data-pad-key="11">R3</dt><dd>Next target</dd>
+        <dt class="padB" data-pad-key="1">B</dt><dd>Switch missile type</dd>
+        <dt class="padX" data-pad-key="2">X</dt><dd>Flares</dd>
+      </dl>
+    </div>
+    <p class="padLook">Use the right stick or Shift + arrows to look around. Release to recenter. Cockpit view turns 135° each way.</p>
+    <div class="padGroup padMoves">
+      <h3>Special maneuvers</h3>
+      <dl>
+        <dt data-pad-combo="16">L ← / → + Y</dt><dd>Roll left / right</dd>
+        <dt data-pad-combo="6">L2 + Y × 2</dt><dd id="padCobra">Hold L2 and double-tap Y for a Cobra.</dd>
+        <dt data-pad-combo="6">L2 + Y × 2</dt><dd>Hold the second Y press to loop.</dd>
+      </dl>
+    </div>
+    <div class="padGroup padMenus">
+      <h3>Menus</h3>
+      <dl>
+        <dt>D-pad</dt><dd>Navigate menus and flight controls</dd>
+        <dt data-pad-key="0">A</dt><dd>Confirm · Fly again</dd>
+        <dt class="padB" data-pad-key="1">B</dt><dd>Back</dd>
+        <dt class="padY" data-pad-key="3">Y</dt><dd>Switch jet before launch</dd>
+        <dt data-pad-key="10">L3</dt><dd>Show or hide this guide</dd>
+        <dt data-pad-key="9">Start</dt><dd>Pause AI duel · Press twice to surrender online</dd>
+      </dl>
+    </div>
+  </div>
+  <div class="padConfig">
+    <label for="padLayout">Button layout</label>
+    <select id="padLayout">
+      <option value="auto">Auto</option>
+      <option value="switch" translate="no">Switch Pro</option>
+      <option value="standard">Standard</option>
+    </select>
+    <button type="button" id="padProbe" aria-pressed="false">Test buttons</button>
+    <output id="padReadout" aria-live="polite"></output>
+  </div>
+  <p id="padNote"></p>
+  <div class="controlTuning">
+    <label for="padDeadzone">Dead zone</label>
+    <input type="range" id="padDeadzone" min="0.04" max="0.3" step="0.01" value="0.12">
+    <output id="padDeadzoneValue" for="padDeadzone"></output>
+    <label for="padSensitivity">Sensitivity</label>
+    <input type="range" id="padSensitivity" min="0.5" max="1.6" step="0.05" value="1">
+    <output id="padSensitivityValue" for="padSensitivity"></output>
+  </div>
+  <label><input type="checkbox" id="padInvert" aria-describedby="padPitch">Invert pitch</label>
+  <p id="padPitch"></p>
+</details>
 <p class="practiceHelp"><b>Combat　9</b>　Press G to choose a jet and Enter to start. Fire with J when TGT LOCK appears. After the merge, follow the radar and screen-edge arrows. Esc pauses an AI duel and L restarts it.</p>
 <p class="practiceHelp"><b>Public Match</b>　Choose 1v1, 2v2 or 3v3 and start matchmaking. Teams form when enough pilots join. Press Tab to switch targets. Friendly fire is disabled. The last team flying wins.</p>
 <p class="practiceHelp"><b>Invite Friend</b>　Create a room and share its link with one friend. Both players must confirm. Online games cannot pause. Press Esc twice to surrender.</p>
@@ -138,7 +341,7 @@
 <dt>Toggle 3D clouds</dt><dd>C</dd>
 <dt>Aircraft · Environment</dt><dd>G · 1 – 6</dd>
 <dt>Cycle view · Cockpit</dt><dd>V · I</dd>
-<dt>Look around · Recenter</dt><dd>Drag · R</dd>
+<dt>Look around · Recenter</dt><dd>Shift + arrows / Drag · R</dd>
 <dt>Zoom in on stick · Throttle</dt><dd>[ · ]</dd>
 <dt>Zoom in on Su-57 instruments</dt><dd>K</dd>
 <dt>Hold to fire the cannon</dt><dd>X</dd>

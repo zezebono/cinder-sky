@@ -48,6 +48,23 @@ function relief(){
   return {strip,cap,finish}
 }
 
+// All five rays keep their paint-frame X and Z inside the cover. Reject
+// triangles entirely outside that rectangle once, then raycast the original
+// vertices in their original order so overlapping skins give the same hit.
+function panelSample(geometry,X,c,s){
+  const p=geometry.attributes.position,index=geometry.index.array,near=[]
+  const across=i=>c*p.getX(i)-s*p.getY(i)
+  for(let i=0;i<index.length;i+=3){
+    const a=index[i],b=index[i+1],d=index[i+2]
+    const za=p.getZ(a),zb=p.getZ(b),zd=p.getZ(d)
+    if(Math.max(za,zb,zd)<Z-L||Math.min(za,zb,zd)>Z+L)continue
+    const xa=across(a),xb=across(b),xd=across(d)
+    if(Math.max(xa,xb,xd)<X-W||Math.min(xa,xb,xd)>X+W)continue
+    near.push(a,b,d)
+  }
+  return new T.BufferGeometry().setAttribute('position',p).setIndex(near)
+}
+
 export function createLightPanel(root,second=false){
   const skin=root.getObjectByName('Monocoque')
   if(!skin)return null
@@ -58,7 +75,7 @@ export function createLightPanel(root,second=false){
   const c=Math.cos(roll),s=Math.sin(roll)
   const xyz=(x,y,z)=>[c*x+s*y,c*y-s*x,z]
   const old=skin.geometry
-  const sample=new T.Mesh(old,skin.material)
+  const sample=new T.Mesh(panelSample(old,X,c,s),skin.material)
   const ray=new T.Raycaster(new T.Vector3(),new T.Vector3(s,c,0))
   function yAt(u,v){
     ray.ray.origin.set(...xyz(X+u,-5,Z+v))

@@ -1,5 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
 import {registerHooks} from 'node:module'
 import {createFlight,advanceFlight} from '../public/src/flight.js'
 import {crashFlight,repairFlight,takeHit} from '../public/src/integrity.js'
@@ -8,6 +9,10 @@ const three=new URL('../public/vendor/three.core.js',import.meta.url).href
 registerHooks({resolve(s,c,next){return s==='three'?{shortCircuit:true,url:three}:next(s,c)}})
 const T=await import('three')
 const {createFlightContact}=await import('../public/src/airContact.js')
+const {GLTFLoader}=await import('../public/vendor/loaders/GLTFLoader.js')
+const {splitAirframe}=await import('../public/src/panels.js')
+const {createContacts}=await import('../public/src/contacts.js')
+const {createAirDamage}=await import('../public/src/airDamage.js')
 
 function hull(ground){
   const shell=new T.Group()
@@ -36,6 +41,60 @@ test('a banked wing hits the lake while the centre is still above water',()=>{
   assert.equal(s.impact,contact)
   repairFlight(s)
   assert(!s.impact&&!s.damage&&!s.integrity)
+})
+
+for(const [plane,jet] of ['f22','su57'].entries()){
+  test(jet+' clears the lake on a shortened wing and hits it again after repair',async()=>{
+    const loader=new GLTFLoader().register(()=>({name:'Skip',loadTexture:()=>Promise.resolve(new T.Texture())}))
+    const bytes=readFileSync(new URL('../public/models/'+jet+'.glb',import.meta.url))
+    const {scene}=await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),'')
+    const shell=splitAirframe(scene,plane)
+    shell.visible=true
+    const lake=()=>-107
+    const probe=createFlightContact(shell,lake),air=createAirDamage()
+    const hit=createContacts(shell).probe(new T.Vector3(-5.25,10,3.1),new T.Vector3(-5.25,-10,3.1),new T.Matrix4())
+    assert.equal(hit.panel,'tipL')
+    hit.weapon='missile'
+    const start=()=>createFlight(plane,{altitude:4.55,speed:205,bank:.55})
+    function pass(s){
+      for(let i=0;i<60&&!s.impact;i++)
+        advanceFlight(s,{roll:i<24?1:-1,pitch:.15},1/120,lake,probe)
+      return s.impact
+    }
+    const before=pass(start())
+    assert.ok(before.water&&before.panel==='tipL')
+    const s=start()
+    const {record}=air.strike(shell,hit,{anchor:new T.Vector3()},s.speed)
+    assert.ok(record.detached&&!takeHit(s,hit,record))
+    const tip=shell.getObjectByName('tipL')
+    assert.ok(tip.visible&&new T.Box3().setFromObject(tip,true).min.x>before.local.x+1)
+    const lower={...s,altitude:3.48}
+    assert.equal(pass(s),null)
+    const remaining=pass(lower)
+    assert.ok(remaining.water&&remaining.local.x>before.local.x+1)
+    air.repair(shell)
+    assert.deepEqual(pass(start()),before)
+  })
+}
+
+test('a second in-place deformation updates cached contact points on the same mesh',()=>{
+  const shell=new T.Group(),panel=new T.Group(),skin=new T.BoxGeometry(2,1,3)
+  panel.name='body'
+  panel.add(new T.Mesh(skin))
+  shell.add(panel)
+  const ground=()=>100,probe=createFlightContact(shell,ground)
+  function pass(){
+    const s=createFlight(0,{altitude:100.9})
+    advanceFlight(s,{},1/120,ground,probe)
+    return s.impact
+  }
+  assert.equal(pass(),null)
+  skin.translate(0,-.5,0)
+  shell.userData.damageRevision=1
+  assert.equal(pass()?.panel,'body')
+  skin.translate(0,.5,0)
+  shell.userData.damageRevision++
+  assert.equal(pass(),null)
 })
 
 test('the skin stops at the rising hillside before the aircraft centre crosses it',()=>{

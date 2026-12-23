@@ -7,6 +7,77 @@ const ease=(x,target,k,h)=>x+(target-x)*(-Math.expm1(-k*h))
 const smooth=x=>{x=clamp(x,0,1);return x*x*(3-2*x)}
 const sea=()=>0
 
+// The lake terrain repeats every 18,432 m. Centre a smaller box halfway
+// between the two starting formations. The floor is the actual land or
+// water contact below the airframe, so a low pass remains possible.
+export const lakeArena=Object.freeze({
+  west:-8000,east:8000,north:-9500,south:6500,
+  ceiling:10000,warning:1400,grace:12
+})
+
+export function createBoundary(s,arena=lakeArena){
+  return updateBoundary({arena,east:s.east,south:s.south,remaining:arena.grace,outside:false,expired:false},s,0)
+}
+
+// Clip the travelled segment to the rectangle. Time spent outside before
+// re-entry counts against the old deadline, even on a slow frame. A mere
+// tangent at a corner never earns another grace period.
+function outsideTime(b,x,z,dt){
+  const a=b.arena,dx=x-b.east,dz=z-b.south
+  // Once outside, flying along the line cannot count as time inside.
+  if(b.outside){
+    if(!dx&&(x===a.west||x===a.east))return b.remaining-dt
+    if(!dz&&(z===a.north||z===a.south))return b.remaining-dt
+  }
+  let enter=0,exit=1
+  if(dx){
+    const u=(a.west-b.east)/dx,v=(a.east-b.east)/dx
+    enter=Math.max(enter,Math.min(u,v))
+    exit=Math.min(exit,Math.max(u,v))
+  }else if(x<a.west||x>a.east)return b.remaining-dt
+  if(dz){
+    const u=(a.north-b.south)/dz,v=(a.south-b.south)/dz
+    enter=Math.max(enter,Math.min(u,v))
+    exit=Math.min(exit,Math.max(u,v))
+  }else if(z<a.north||z>a.south)return b.remaining-dt
+  if((exit-enter)*dt<=1e-9)return b.remaining-dt
+  if(b.remaining<=dt*enter+1e-9)return 0
+  return a.grace-dt*(1-exit)
+}
+
+// One tracker per pilot per round. This observes world-space flight only:
+// no clock reads, automatic steering, position clamp or damage side effects.
+export function updateBoundary(b,s,dt){
+  const a=b.arena,x=s.east,z=s.south
+  const dx=clamp(x,a.west,a.east)-x,dz=clamp(z,a.north,a.south)-z
+  const beyond=dx!==0||dz!==0
+  b.margin=beyond?-Math.hypot(dx,dz):Math.min(x-a.west,a.east-x,z-a.north,a.south-z)
+  b.warning=b.margin<=a.warning
+  b.nearCeiling=s.altitude>=a.ceiling-300
+  // The closest point well inside the arena gives one continuous return
+  // direction across a corner instead of jumping between compass axes.
+  const inset=Math.min(a.warning*2,(a.east-a.west)/2,(a.south-a.north)/2)
+  const ex=x-clamp(x,a.west+inset,a.east-inset)
+  const sz=z-clamp(z,a.north+inset,a.south-inset)
+  const heading=s.heading??0
+  b.bearing=ex||sz?Math.atan2(ex,sz):heading
+  b.turn=Math.atan2(Math.sin(b.bearing-heading),Math.cos(b.bearing-heading))
+  if(!b.expired){
+    if(dt>0)b.remaining=outsideTime(b,x,z,dt)
+    if(b.remaining<=1e-9){
+      b.remaining=0
+      b.expired=true
+    }else if(b.margin>0)b.remaining=a.grace
+  }
+  // A sample exactly on a corner (including a pause) must not end an
+  // ongoing exit. Crossing the interior restores grace even at an edge.
+  const onReturnLine=b.margin===0&&b.outside&&(dt===0||b.remaining<a.grace)
+  b.outside=beyond||onReturnLine
+  b.east=x
+  b.south=z
+  return b
+}
+
 export function createFlight(plane,initial={}){
   return sampleAir({plane,travelled:0,east:0,south:0,altitude:820,speed:205,heading:0,bank:0,pitch:0,
     rollInput:0,pitchInput:0,trimLift:g,bankRate:0,pitchRate:0,yawRate:0,pathAngle:initial.pitch??0,slip:0,
@@ -62,7 +133,7 @@ function integrate(s,p,roll,pitch,power,brake,h){
   }
   s.rollInput=ease(s.rollInput,roll,roll===0?9:13,h)
   s.pitchInput=ease(s.pitchInput,pitch,pitch===0?8.5:12,h)
-  const cap=clamp((10000-s.altitude)/Math.max(1,v*2.55),0,1.08)
+  const cap=clamp((lakeArena.ceiling-s.altitude)/Math.max(1,v*2.55),0,1.08)
   const climb=s.pitchInput*.58*(1-.6*pitchLoss)
   const demand=climb>0?climb*support:climb
   const unload=smooth((s.separation-.22)/.46)*.085
@@ -98,7 +169,7 @@ function integrate(s,p,roll,pitch,power,brake,h){
   const slip=ease(s.slip,-s.yawRate*.16,6.6,h)
   // The Cobra entry gate reserves clearance above the loop. Its flight
   // path can cross both poles, so retain the full angle until recovery.
-  const ceiling=m?.loop?Infinity:Math.max(-85,((10000-s.altitude)/2.55-elevation0*v)*2.2)
+  const ceiling=m?.loop?Infinity:Math.max(-85,((lakeArena.ceiling-s.altitude)/2.55-elevation0*v)*2.2)
   const bend=Math.min(ceiling,s.upForce+cross)
   const next=elevation0+bend*h/Math.max(v,40)
   const path=m?.loop?next:clamp(next,-1.53,1.563)
@@ -113,9 +184,9 @@ function integrate(s,p,roll,pitch,power,brake,h){
   s.slip=slip
   s.pathAngle=path
 
-  // Only the upper map boundary remains. Never bend the path at a ridge.
+  // Only the ceiling limits motion. Never bend the path at a ridge.
   const sx=-Math.sin(course),sz=-Math.cos(course)
-  const dy=Math.min(ds*Math.sin(elevation),Math.max(0,10000-s.altitude))
+  const dy=Math.min(ds*Math.sin(elevation),Math.max(0,lakeArena.ceiling-s.altitude))
   const run=m?.loop?ds*Math.cos(elevation):Math.sqrt(Math.max(0,ds*ds-dy*dy))
   s.east+=run*sx
   s.south+=run*sz
@@ -126,7 +197,8 @@ export function advanceFlight(state,controls,dt,ground=sea,hull){
   if(!(dt>0)||state.integrity?.down||state.impact)return
   const p=profiles[state.plane]
   const roll=clamp(controls.roll??0,-1,1),pitch=clamp(controls.pitch??0,-1,1)
-  const brake=controls.brake?1:0,power=controls.boost&&!brake?1:0
+  const brake=clamp(Number(controls.brake)||0,0,1)
+  const power=brake?0:clamp(Number(controls.boost)||0,0,1)
   const steps=Math.ceil(dt*120)
   for(let i=0;i<steps;i++){
     const {east,south,altitude}=state

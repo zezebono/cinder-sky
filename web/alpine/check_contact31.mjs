@@ -62,6 +62,34 @@ test('Crossing the empty half of a triangle bounding box is not a touch',()=>{
   near(c.cross(v(-.8,-.8,2),v(-.8,-.8,-2)),v(-.8,-.8,0))
 })
 
+test('a new index range after a hit uses the right face, batch and material',()=>{
+  for(const Index of [T.Uint16BufferAttribute,T.Uint32BufferAttribute]){
+    const g=new T.BufferGeometry()
+    const offset=Index===T.Uint32BufferAttribute?65536:3
+    const positions=new Float32Array((offset+3)*3)
+    positions.set([-1,-1,0,1,-1,0,0,1,0])
+    positions.set([7,-1,0,9,-1,0,8,1,0],offset*3)
+    g.setAttribute('position',new T.BufferAttribute(positions,3))
+    const ids=Array.from({length:128},()=>[0,1,2]).flat()
+    g.setIndex(new Index([...ids,offset,offset+1,offset+2,...ids],1))
+    const mats=[new T.MeshBasicMaterial(),new T.MeshBasicMaterial()]
+    g.addGroup(0,387,0)
+    g.addGroup(387,384,1)
+    g.setDrawRange(0,384)
+    const mesh=new T.Mesh(g,mats),c=createContacts(mesh),before=new T.Matrix4()
+    const probe=x=>c.probe(v(x,0,2),v(x,0,-2),before)
+    near(probe(0),v())
+    assert.equal(probe(8),null)
+    g.setDrawRange(384,387)
+    mesh.userData.damageRevision=1
+    mats[1].visible=false
+    assert.equal(probe(0),null)
+    near(probe(8),v(8,0,0))
+    mats[1].visible=true
+    near(probe(0),v())
+  }
+})
+
 function board(center,stars=[],offset=0){
   const block=new T.Group(),sprite=runner(),piece=box()
   piece.position.x=offset

@@ -2,9 +2,10 @@
 // describe visible game damage, not the construction of a real aircraft.
 import * as T from 'three'
 import {compact} from './reimpact.js'
+import {copyPreparedPanel} from './buckle.js'
 import {disposeCut,ownCut,edgeSkin} from './rip.js'
 import {sliceGeometry} from './slice.js'
-import {puncture} from './puncture.js'
+import {puncture,markCut} from './puncture.js'
 
 const v=(...a)=>new T.Vector3(...a)
 const {clamp}=T.MathUtils
@@ -110,6 +111,40 @@ function bend(mesh,field){
   if(n)n.needsUpdate=true
 }
 
+// Three's sphere starts with the same box we need for the airframe.
+// Reuse its center but still measure the farthest actual vertex.
+function updateBounds(g){
+  g.computeBoundingBox()
+  const p=g.attributes.position
+  if(!p||p.itemSize!==3||p.isInterleavedBufferAttribute||p.normalized||
+    !(p.array instanceof Float32Array)||p.count*3!==p.array.length||g.morphAttributes.position){
+    g.computeBoundingSphere()
+    return
+  }
+  const sphere=g.boundingSphere??=new T.Sphere()
+  const {x,y,z}=g.boundingBox.getCenter(sphere.center),a=p.array
+  let max=0
+  for(let i=0;i<a.length;i+=3){
+    const dx=x-a[i],dy=y-a[i+1],dz=z-a[i+2]
+    max=Math.max(max,dx*dx+dy*dy+dz*dz)
+  }
+  sphere.radius=Math.sqrt(max)
+}
+
+// Sample both sides in the frame that was actually sliced. The crack is
+// corrugated, so evaluating its analytic field at an interpolated crossing
+// could miss the edge. Pin every new crossing to zero before the panels bend.
+function paintTear(g,distance,width){
+  const {position:p,color}=g.attributes
+  const {ids,count}=g.userData.remap
+  delete g.userData.remap
+  if(!width)return // Disconnected islands can separate without cutting any skin.
+  for(let i=0;i<p.count;i++){
+    const d=ids[i]>=count?0:Math.abs(distance(p.getX(i),p.getY(i),p.getZ(i)))
+    markCut(color,i,d,width)
+  }
+}
+
 function release(parts,field,record){
   const {applies,axis,center,distance,plane}=field
   const frame=new T.Group(),bounds=new T.Box3(),cut=[]
@@ -119,8 +154,9 @@ function release(parts,field,record){
     if(!applies(part.name))continue
     for(const m of part.children){
       if(!m.isMesh)continue
-      const result=sliceGeometry(m.geometry,distance)
-      if(result.positive)cut.push({part,m,...result})
+      const coat=m.geometry.attributes.color?.itemSize===4&&m.material.name.startsWith('Skin.')
+      const result=sliceGeometry(m.geometry,distance,0,coat)
+      if(result.positive)cut.push({part,m,coat,...result})
       if(loadBearing(m))edges+=result.edges.length
     }
   }
@@ -130,11 +166,16 @@ function release(parts,field,record){
     }
     return
   }
-  for(const {part,m,positive,negative,edges} of cut){
+  for(const {part,m,coat,positive,negative,edges} of cut){
     if(!negative){
       frame.add(m)
       m.position.setScalar(0)
     }else{
+      if(coat){
+        const width=edges.length?(plane?.24:.16):0
+        paintTear(negative,distance,width)
+        paintTear(positive,distance,width)
+      }
       const outer=new T.Mesh(ownCut(positive),m.material)
       outer.name=m.name
       outer.castShadow=m.castShadow;outer.receiveShadow=m.receiveShadow
@@ -164,8 +205,7 @@ function release(parts,field,record){
   }
   for(const m of frame.children){
     bend(m,field)
-    m.geometry.computeBoundingBox()
-    m.geometry.computeBoundingSphere()
+    updateBounds(m.geometry)
     bounds.union(m.geometry.boundingBox)
   }
   const offset=bounds.getCenter(v()),half=bounds.getSize(v()).multiplyScalar(.5).clampScalar(.055,13)
@@ -187,7 +227,7 @@ function copyPart(part){
     const m=source.clone()
     source.updateMatrix()
     const matrix=new T.Matrix4().makeTranslation(...part.position.toArray()).multiply(source.matrix)
-    m.geometry=compact(source.geometry,matrix)
+    m.geometry=copyPreparedPanel(source.geometry,matrix)??compact(source.geometry,matrix)
     m.position.copy(part.position).negate()
     m.scale.setScalar(1);m.quaternion.identity()
     m.userData.panel=part.name
@@ -219,7 +259,7 @@ export function createAirDamage(){
       parts.set(part.name,part)
       if(near)for(const m of part.children)if(m.isMesh)meshes.push(m)
     }
-    const {rims,edges}=puncture(meshes,hit,load)
+    const {rims,edges}=puncture(meshes,hit,load,{deferBounds:true})
     for(const m of rims)(parts.get(m.userData.panel)??owner).add(m)
     load.record.edges=edges
     for(const m of meshes)if(!m.geometry.attributes.position.count){
@@ -230,8 +270,7 @@ export function createAirDamage(){
       const box=new T.Box3()
       for(const mesh of part.children)if(mesh.isMesh){
         mesh.position.copy(part.position).negate()
-        mesh.geometry.computeBoundingBox()
-        mesh.geometry.computeBoundingSphere()
+        updateBounds(mesh.geometry)
         box.union(mesh.geometry.boundingBox)
       }
       if(part.userData.sheared)part.userData.airBounds=box

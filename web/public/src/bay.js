@@ -6,9 +6,9 @@ import {createProp,createAnimatedProp} from './prop.js'
 // advances with the scene clock so that help, hiding the tab, and recording
 // at a fixed frame rate all pause/advance the same set of poses.
 const OPEN=.60, LEAVE=.92, FLASH=1.29, CLOSE=1.59, SHUT=2.12, END=2.72
-export function bayAnimation(scene,craft){
+export function bayAnimation(scene,craft,terrainDepth){
   const sets=new WeakMap()
-  const flying=createAnimatedProp()
+  const flying=createAnimatedProp(terrainDepth)
   const origin=new T.Vector3(),travel=new T.Vector3(),drift=new T.Vector3()
   const released=new T.Quaternion()
   const spill=new T.PointLight(0xffab5e,0,4.7,2)

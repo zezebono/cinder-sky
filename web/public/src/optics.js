@@ -4,7 +4,7 @@ import {finish} from './finish.js'
 import {flightFrame} from './heatWake.js'
 import {rangeReflection} from './rangeReflection.js'
 import * as T from 'three'
-import {output,normalViewGeometry, screenUV, cameraProjectionMatrix, normalWorld, cameraPosition, positionWorld, positionLocal, normalWorldGeometry, texture, uniform, uv, equirectUV, mix, vec2, vec3, vec4, float, materialRoughness, materialMetalness, vertexColor} from 'three/tsl'
+import {output,normalViewGeometry, screenUV, cameraProjectionMatrix, normalWorld, cameraPosition, positionWorld, positionLocal, normalWorldGeometry, normalGeometry, texture, uniform, uv, equirectUV, mix, vec2, vec3, vec4, float, materialRoughness, materialMetalness, vertexColor} from 'three/tsl'
 
 // The display panoramas are sRGB. Rebuild a separate, unclipped lighting
 // source, restoring broad cloud highlights before the GGX convolution.
@@ -38,8 +38,9 @@ export function lightProbe(pano,pmrem,index){
   return env
 }
 
-export function optics(clouds,range=null,probe=null){
+export function optics(clouds,range=null,probe=null,field=null){
   const exposure=uniform(1), heat=uniform(0)
+  const localSun=uniform(new T.Vector3(0,1,0)),inverse=new T.Quaternion()
   const light=uniform(new T.Vector3()), radiance=uniform(new T.Color())
   const sunlit=uniform(1)
   const eye=cameraPosition.sub(positionWorld).normalize()
@@ -145,6 +146,25 @@ export function optics(clouds,range=null,probe=null){
     const returnLight=reflected.mul(weight)
     const diffuse=probe?probe.bounce(normal).mul(.106).mul(exposure).mul(sunlit.mul(.57).add(.43)):vec3(0)
     m.emissiveNode=returnLight.add(diffuse).mul(mask)
+    if(field){
+      // The exterior GLBs store paint in the same rest space as the field.
+      // Measure how much of the open hemisphere is lost to nearby surfaces.
+      // Bias shallow taps above the voxel interpolation error on thin panels.
+      const outward=normalGeometry.normalize()
+      const clearance=t=>field.sample(positionLocal.add(outward.mul(t)))
+        .add(.045).div(t).saturate().oneMinus()
+      const blocked=clearance(.21).mul(.34).add(clearance(.53).mul(.39))
+        .add(clearance(1.28).mul(.27)).mul(field.ready)
+      m.aoNode=blocked.mul(-.67).add(1).mul(m.aoNode??1)
+      // Supplement the shadow map only near another surface in the light
+      // direction. Grazing faces already lose direct light through the BRDF.
+      const start=positionLocal.add(outward.mul(.085))
+      const penumbra=t=>field.sample(start.add(localSun.mul(t))).smoothstep(-.04,t*.23+.045)
+      const shade=penumbra(.32).min(penumbra(.74)).min(penumbra(1.56)).oneMinus()
+        .mul(outward.dot(localSun).smoothstep(.04,.42)).mul(field.ready).mul(sunlit)
+      m.emissiveNode=m.emissiveNode.mul(blocked.mul(-.74).add(1)).mul(shade.mul(-.61).add(1))
+      m.colorNode=vec4(m.colorNode.rgb.mul(shade.mul(-.28).add(1)),m.colorNode.a)
+    }
     // Compress only the upper shoulder of the paint radiance. Preserve
     // hue and surface contrast even across a near-mirror sun alignment.
     return shoulder(m,.148,.445)
@@ -239,5 +259,9 @@ export function optics(clouds,range=null,probe=null){
       halos[i].scale.setScalar(Math.sqrt(gain))
     }
   }
-  return {shadow(value){sunlit.value=value},paint,canopy,update,bands,trim,inset,pose,rearLight}
+  function shadow(value,orientation){
+    sunlit.value=value
+    if(field)localSun.value.copy(light.value).applyQuaternion(inverse.copy(orientation).invert())
+  }
+  return {shadow,paint,canopy,update,bands,trim,inset,pose,rearLight}
 }

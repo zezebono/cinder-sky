@@ -2,6 +2,7 @@
 // downloaded, and only after the player enables sound or previews the radio.
 import {asset} from './asset.js'
 import {language,t,stored,save} from './i18n.js'
+import {supportsTouch} from './controlSettings.js'
 import {radioEn} from './radio-en.js'
 import {radioKo} from './radio-ko.js'
 import {cues} from './radio-cues.js'
@@ -26,7 +27,9 @@ export function createRadio(){
   subtitles.checked=stored(subtitleKey)!=='off'
   const banks=new Map(),last=new Map()
   const voice=()=>voiceLocale(picker.value,language)
-  const hint='AI-generated voices · Press M in flight for sound.'
+  const hint=()=>t(supportsTouch()?
+    'AI-generated voices · In flight, tap the top-right menu, then the speaker.':
+    'AI-generated voices · Press M in flight for sound.')
   let current=null,context,mix,enabled=false,previewContext
 
   function load(ctx,lang){
@@ -54,7 +57,7 @@ export function createRadio(){
     }
     if(item.preview){
       test.textContent=t('Test radio')
-      note.textContent=t(hint)
+      note.textContent=hint()
       previewContext?.suspend().catch(()=>{})
     }else{
       caption.hidden=true
@@ -140,7 +143,7 @@ export function createRadio(){
   function refresh(){
     reset()
     test.disabled=!voice()
-    note.textContent=t(hint)
+    note.textContent=hint()
     if(enabled&&voice())load(context,voice()).catch(()=>{})
   }
   picker.onchange=()=>{save(voiceKey,picker.value);refresh()}

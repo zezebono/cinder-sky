@@ -34,3 +34,20 @@ test('online rounds report only the local loss and obey the first confirmed resu
   assert.deepEqual(round.result,{won:true,cause:'missile',gun:0,missile:1,time:65,damage:60})
   assert.equal(describeResult({...round.result,cause:'quit'}).reason,'Opponent surrendered')
 })
+
+test('only a submitted surrender ends local scoring and prevents another report',()=>{
+  let attempts=0
+  const pilot={elapsed:32,damage:.1}
+  const round=createMatch({down:()=>++attempts>1})
+  round.finish(false,'quit',pilot)
+  assert.ok(!pilot.surrendered)
+  round.record('gun')
+  round.finish(false,'quit',pilot)
+  assert.ok(pilot.surrendered)
+  round.record('gun')
+  round.finish(false,'quit',pilot)
+  assert.equal(attempts,2)
+  assert.equal(round.result,null)
+  round.confirm(false,'quit',pilot)
+  assert.equal(round.result.gun,1)
+})

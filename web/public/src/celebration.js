@@ -1,5 +1,6 @@
 // A short, self-contained piece of animation for the end of a practice pass.
 import * as T from 'three'
+import {effectMaterial} from './shotTerrain.js'
 
 const {smoothstep:fade,lerp}=T.MathUtils
 const tau=2*Math.PI
@@ -58,7 +59,7 @@ function brushes(){
 }
 
 // Two draws, one for the dense colours and one for the light they shed.
-function layer(group,map,additive){
+function layer(group,map,additive,terrainDepth){
   const max=256,geo=new T.BufferGeometry(),faces=[]
   function field(name,n){
     const attr=new T.BufferAttribute(new Float32Array(max*4*n),n).setUsage(T.DynamicDrawUsage)
@@ -68,9 +69,9 @@ function layer(group,map,additive){
   const pos=field('position',3),uv=field('uv',2),ink=field('color',4)
   for(let i=0;i<4*max;i+=4)faces.push(i,i+1,i+2,i+2,i+1,i+3)
   geo.setIndex(faces)
-  const material=new T.MeshBasicMaterial({map,transparent:true,vertexColors:true,
+  const material=effectMaterial({map,transparent:true,vertexColors:true,
     fog:false,toneMapped:false,depthWrite:false,
-    blending:additive?T.AdditiveBlending:T.NormalBlending})
+    blending:additive?T.AdditiveBlending:T.NormalBlending},terrainDepth)
   const mesh=new T.Mesh(geo,material)
   mesh.frustumCulled=false
   mesh.renderOrder=additive?1:0
@@ -101,9 +102,9 @@ function layer(group,map,additive){
   return {stamp,finish}
 }
 
-export function createCelebration(scene,camera){
+export function createCelebration(scene,camera,terrainDepth){
   const group=new T.Group(),map=brushes()
-  const paint=layer(group,map,false),shine=layer(group,map,true)
+  const paint=layer(group,map,false,terrainDepth),shine=layer(group,map,true,terrainDepth)
   group.name='Cinder Sky • fire and cinders'
   group.visible=false
   group.renderOrder=-1

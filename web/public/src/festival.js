@@ -1,6 +1,7 @@
 // Cinder Sky's decorative starburst. One soft paint brush for the curling
 // smoke and one additive pass for the glowing tips, filaments and embers.
 import * as T from 'three'
+import {effectMaterial} from './shotTerrain.js'
 
 const {smoothstep}=T.MathUtils
 const vec=()=>new T.Vector3()
@@ -34,8 +35,8 @@ function brush(smoke){
   return map
 }
 
-export function wispBatch(scene){return batch(scene,true)}
-function batch(scene,smoke){
+export function wispBatch(scene,terrainDepth){return batch(scene,true,terrainDepth)}
+function batch(scene,smoke,terrainDepth){
   const g=new T.BufferGeometry()
   const max=smoke?6*steps:6*(steps+14)+2
   function field(name,n){
@@ -50,9 +51,9 @@ function batch(scene,smoke){
     idx.set([j,j+1,j+2,j+2,j+1,j+3],i*6)
   }
   g.setIndex(new T.BufferAttribute(idx,1))
-  const material=new T.MeshBasicMaterial({map:brush(smoke),vertexColors:true,
+  const material=effectMaterial({map:brush(smoke),vertexColors:true,
     fog:false,toneMapped:false,transparent:true,depthWrite:false,side:T.DoubleSide,
-    blending:smoke?T.NormalBlending:T.AdditiveBlending})
+    blending:smoke?T.NormalBlending:T.AdditiveBlending},terrainDepth)
   material.forceSinglePass=true
   const mesh=new T.Mesh(g,material)
   mesh.name=smoke?'Cinder Sky • wisps':'Cinder Sky • festival lights'
@@ -78,7 +79,7 @@ function batch(scene,smoke){
     }
     n=0
   }
-  return {edge,finish}
+  return {edge,finish,mesh}
 }
 
 // Authored curves in the player's moving scene. Each stroke captures its
@@ -105,11 +106,11 @@ function curve(out,star,t,age){
   ).applyQuaternion(star.rotation).add(star.base)
 }
 
-export function createFestival(scene,craft,camera){
-  const smoke=batch(scene,true),lights=batch(scene,false)
+export function createFestival(scene,craft,camera,terrainDepth){
+  const smoke=wispBatch(scene,terrainDepth),lights=batch(scene,false,terrainDepth)
   const stars=strokes.map(([delay,spread,drop,drift,bend,life],i)=>({
     delay,spread,drop,drift,bend,life,phase:1.8+3.79*i,
-    rotation:new T.Quaternion(),base:vec(),p:vec(),live:false,started:false
+    rotation:new T.Quaternion(),base:vec(),p:vec(),live:false,started:false,visible:false
   }))
   const points=Array.from({length:steps+1},()=>({
     p:vec(),axis:vec(),intensity:0,size:0,opacity:0,width:0,v:0
@@ -123,16 +124,17 @@ export function createFestival(scene,craft,camera){
     smoke.finish()
     lights.finish()
   }
-  function start(star,origin){
+  function start(star,origin,visible){
     star.base.copy(origin)
     star.rotation.copy(craft.quaternion)
+    star.visible=visible
     star.started=true
     star.spent=false
   }
-  function emit(origin){
+  function emit(origin,visible=true){
     clock=0
     for(const star of stars)star.started=false
-    start(stars[0],origin)
+    start(stars[0],origin,visible)
   }
   function glow(p,w,h,tint,opacity){
     if(opacity<.003)return
@@ -194,7 +196,7 @@ export function createFestival(scene,craft,camera){
       glow(ember,.049*r,.053*r,ivory,.89*alpha)
     }
   }
-  function step(dt,motion,origin,view){
+  function step(dt,motion,origin,view,visible=true){
     if(clock<0)return
     clock+=dt
     if(clock>=2.1){clear();return}
@@ -206,10 +208,12 @@ export function createFestival(scene,craft,camera){
       const age=clock-star.delay
       star.live=age>=0&&age<star.life&&(!star.started||!star.spent)
       if(!star.live)continue
-      if(!star.started)start(star,origin)
+      // A hidden burst stays hidden. For a visible burst, only trails
+      // released before the jet enters cover should reveal its path.
+      if(!star.started)start(star,origin,stars[0].visible&&visible)
       star.base.sub(motion)
       curve(star.p,star,age,age)
-      if(view!==4)trail(star,age)
+      if(star.visible&&view!==4)trail(star,age)
     }
     smoke.finish()
     lights.finish()

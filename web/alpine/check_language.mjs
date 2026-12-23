@@ -5,7 +5,10 @@ import {preferredLanguage,setLanguage,t} from '../public/src/i18n.js'
 import {koGame} from '../public/src/ko-game.js'
 import {koStudio} from '../public/src/ko-studio.js'
 import {koMatch} from '../public/src/ko-match.js'
-import {voiceLocale} from '../public/src/radio.js'
+import {koRooms} from '../public/src/ko-rooms.js'
+import {koControls} from '../public/src/ko-controls.js'
+import {koTilt} from '../public/src/ko-tilt.js'
+import {createRadio,voiceLocale} from '../public/src/radio.js'
 import {radioEn} from '../public/src/radio-en.js'
 import {radioKo} from '../public/src/radio-ko.js'
 import {cues} from '../public/src/radio-cues.js'
@@ -20,9 +23,41 @@ test('language selection respects the link, saved choice, then browser locale',(
   assert.equal(voiceLocale('off','ko'),null)
 })
 
+test('radio previews restore touch or keyboard sound instructions in the current language',async()=>{
+  const fields={}
+  let touch=true
+  globalThis.document={getElementById:id=>fields[id]??={}}
+  globalThis.matchMedia=()=>({matches:touch})
+  globalThis.AudioContext=class{async resume(){} async suspend(){}}
+  try{
+    const radio=createRadio()
+    for(const [mobile,en,ko] of [[true,/top-right menu, then the speaker/,/오른쪽 위 메뉴.*스피커/],
+      [false,/Press M/,/M으로/]]){
+      touch=mobile
+      for(const [locale,expected] of [['en',en],['ko',ko]]){
+        setLanguage(locale)
+        radio.refresh()
+        const hint=fields.radioNote.textContent
+        assert.match(hint,expected)
+        // Stop before the context resumes, without downloading a bank.
+        const pending=fields.voiceTest.onclick()
+        assert.equal(fields.radioNote.textContent,t('Receiving…'))
+        radio.stopPreview()
+        await pending
+        assert.equal(fields.radioNote.textContent,hint)
+      }
+    }
+  }finally{
+    setLanguage('en')
+    delete globalThis.document
+    delete globalThis.matchMedia
+    delete globalThis.AudioContext
+  }
+})
+
 test('all localized messages keep the same placeholders and switch back to English',()=>{
   const tokens=text=>text.match(/\{\w+\}/g)?.sort()??[]
-  const catalog={...koGame,...koStudio,...koMatch}
+  const catalog={...koGame,...koStudio,...koMatch,...koRooms,...koControls,...koTilt}
   try{
     setLanguage('ko')
     for(const [en,ko] of Object.entries(catalog)){

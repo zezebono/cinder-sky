@@ -1,13 +1,13 @@
 // One arcade opponent shot at a time. The scenery origin moves with the
 // player. Integrate the projectile independently and sweep both poses.
 import {Vector3,MathUtils} from 'three'
-import {screened} from './pursuit.js'
+import {shotTerrain} from './shotTerrain.js'
 import {passArt} from './passArt.js'
 const vec=()=>new Vector3()
 const ramp=MathUtils.smoothstep
 
-export function inbound(scene,camera,ground,sound){
-  const art=passArt(scene,camera)
+export function inbound(scene,camera,ground,sound,terrainDepth){
+  const art=passArt(scene,camera,terrainDepth),trace=shotTerrain()
   const position=vec(),direction=vec(),start=vec(),forward=vec(),relative=vec()
   const desired=vec(),step=vec(),nearest=vec(),aim=vec(),lastTip=vec(),old=vec()
   const shot={position,direction,speed:470,age:0,passed:false}
@@ -46,27 +46,29 @@ export function inbound(scene,camera,ground,sound){
     const p=position
     shot.age+=h
     start.copy(p)
-    const range=p.length()
+    trace.begin(s,start)
+    const range=trace.from.length()
     // The flare heads in the scene are also the decoys tested below.
     // A launched projectile has its own limited view. Breaking the
     // opponent's lock cannot erase a shot or negate a later collision.
-    if(!free&&!flare&&range>16){
-      const crossing=range<118&&Math.abs(s.maneuverRate??0)>3.12
-      const turn=range<145&&Math.abs(s.yawRate??0)>.16
-      if(crossing||turn||screened(ground,s,p.x,p.y,p.z))free=true
+    if(!free&&!flare){
+      const crossing=range>16&&range<118&&Math.abs(s.maneuverRate??0)>3.12
+      const turn=range>16&&range<145&&Math.abs(s.yawRate??0)>.16
+      if(crossing||turn||trace.masked(ground,aim.set(0,0,0)))free=true
     }
     if(!free&&!flare&&range<325&&range>52){
       for(const tip of stars){
         // During a head-on pass the flare trails behind the player. A
         // small window lets the seeker pull away before crossing the jet.
         const window=duel?range+55:range
-        if(tip.live&&tip.p.length()>14&&tip.p.distanceToSquared(p)<window*window){
+        if(tip.live&&tip.p.length()>14&&tip.p.distanceToSquared(trace.from)<window*window&&
+          !trace.masked(ground,tip.p)){
           flare=tip
           break
         }
       }
     }
-    if(flare&&!flare.live){free=true;flare=null}
+    if(flare&&(!flare.live||trace.masked(ground,flare.p))){free=true;flare=null}
     if(!free){
       if(flare)aim.copy(flare.p)
       else aim.set(0,0,0)
@@ -98,29 +100,38 @@ export function inbound(scene,camera,ground,sound){
       ui.side=nearest.x*Math.cos(s.heading)-nearest.z*Math.sin(s.heading)
     }
     const hit=contacts.cross(start,p)
+    let first=contacts.fraction??Infinity,spark=false
     // Sweep the lit tip as well, resolving the earliest contact when a
     // frame spans both a flare and a moving aircraft triangle.
     if(flare){
-      old.subVectors(start,previous===flare?lastTip:flare.p)
+      if(previous===flare)old.subVectors(start,lastTip)
+      else old.subVectors(trace.from,flare.p)
       relative.subVectors(p,flare.p).sub(old)
       const t=MathUtils.clamp(-old.dot(relative)/Math.max(1e-10,relative.lengthSq()),0,1)
       lastTip.copy(flare.p)
       previous=flare
-      if(t<contacts.fraction&&old.addScaledVector(relative,t).lengthSq()<2.4**2){
-        p.lerpVectors(start,p,t)
-        finish('flare')
-        onSpark(p,flare)
-        return false
+      if(t<first&&old.addScaledVector(relative,t).lengthSq()<2.4**2){
+        first=t
+        spark=true
       }
+    }
+    const impact=trace.impact(ground,p,first)
+    if(impact!==Infinity){
+      p.copy(nearest.lerpVectors(trace.from,p,impact))
+      ui.gap=p.length()
+      if(shot.passed)flying=false
+      else finish('terrain')
+      return false
+    }
+    if(spark){
+      p.copy(nearest.lerpVectors(trace.from,p,first))
+      finish('flare')
+      onSpark(p,flare)
+      return false
     }
     if(hit){
       finish('hit')
       return onHit(hit,'missile')
-    }
-    if(s.altitude+p.y<=Math.max(0,ground(s.east+p.x,s.south+p.z))){
-      if(shot.passed)flying=false
-      else finish('terrain')
-      return false
     }
     const remaining=-p.dot(step)*h/Math.max(1e-10,step.lengthSq())
     if(!shot.passed){

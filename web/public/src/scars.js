@@ -1,7 +1,7 @@
 // Damage lives in the skin's undeformed model space. Mirrored paint UVs
 // cannot mirror a scar, and separating a piece does not slide its soot.
 import * as T from 'three'
-import {positionGeometry,normalLocal,texture,uniform,materialColor,materialRoughness,
+import {positionGeometry,normalLocal,texture,uniform,vertexColor,materialColor,materialRoughness,
   materialMetalness,mix,vec2,vec3,vec4} from 'three/tsl'
 
 let swatch
@@ -71,15 +71,27 @@ export function damageCoat(src,player=false){
   const carbon=distance.smoothstep(.17,.86).oneMinus().max(previous)
   const fleck=grainMap.b.mul(.56).add(grain2.g.mul(.27)).add(grainMap.a.mul(.17))
   const ragged=distance.smoothstep(.12,.26).mul(distance.smoothstep(.41,.73).oneMinus())
-  const scrape=fleck.smoothstep(.62,.75).mul(ragged)
+  // Physical hits carry the slicer's signed distance in the opaque skin's
+  // spare alpha channel. Only the legacy preview uses the sheared ellipse
+  // from breach.js. In either case a value of zero lies on the cut.
+  const edge=player
+    ?vec3(d.x.sub(d.z.mul(.19/.405)).div(.73),d.y.div(.24),d.z.div(.405)).length().sub(1)
+    :vertexColor().a.sub(.6).mul(2.5)
+  const wear=edge.add(fleck.sub(.5).mul(.21)).add(grainMap.a.sub(.5).mul(.064))
+  const alloy=wear.smoothstep(.045,.23).oneMinus()
+  const primer=wear.smoothstep(.17,.39).oneMinus().mul(fleck.mul(.38).add(.54))
+  const sootRing=wear.smoothstep(.3,.86).oneMinus()
+  const scrape=fleck.smoothstep(.62,.75).mul(ragged).max(alloy)
   const char=vec3(.017,.013,.011).add(grainMap.g.mul(.016))
   const burnt=mix(vec3(.094,.06,.036),char,carbon)
   const skin=mix(materialColor.rgb,burnt,ash)
   const deposit=soot.mul(grainMap.r.mul(.5).add(grain2.g.mul(.41)).add(.23)).saturate()
-  const paint=mix(skin,char,deposit)
-  m.colorNode=vec4(mix(paint,vec3(.34,.301,.26),scrape),materialColor.a)
-  m.roughnessNode=mix(mix(materialRoughness,.94,ash.max(deposit)),.36,scrape)
-  m.metalnessNode=mix(materialMetalness.mul(ash.oneMinus()),.78,scrape)
+  const paint=mix(skin,char,deposit.max(sootRing.mul(.84)))
+  const undercoat=mix(paint,vec3(.255,.147,.059),primer)
+  const metal=mix(vec3(.34,.301,.26),vec3(.75,.73,.67),alloy.mul(fleck))
+  m.colorNode=vec4(mix(undercoat,metal,scrape),materialColor.a)
+  m.roughnessNode=mix(mix(materialRoughness,.94,ash.max(deposit).max(sootRing)),.36,scrape)
+  m.metalnessNode=mix(materialMetalness.mul(ash.max(sootRing).oneMinus()),.78,scrape)
   const fissure=fleck.sub(.53).abs().smoothstep(.008,.05).oneMinus()
   const hot=distance.smoothstep(.04,.39).oneMinus().mul(heat)
     .mul(fissure.mul(.74).add(grainMap.g.mul(.38))).mul(grainMap.r.smoothstep(.24,.66))

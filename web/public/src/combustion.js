@@ -50,7 +50,8 @@ function radiance(terrainDepth){
     const noise=p=>texture3D(turbulence(),p.div(32)).level(0).xyz.mul(2).sub(1).toVar()
     If(point.w.greaterThanEqual(0),()=>{
       const count=23
-      burningFuel(p0,dir,extent.div(count).toVar(),phase,point.w,energy,transmittance,count)
+      burningFuel(p0,dir,extent.div(count).toVar(),phase,point.w,energy,transmittance,count,
+        attribute('gasA','vec4'),attribute('gasB','vec3'))
     }).Else(()=>{
       const count=27,step=extent.div(count).toVar()
       Loop(count,({i})=>{
@@ -101,6 +102,12 @@ export function createCombustion(scene,camera,terrainDepth){
   }
   const position=attribute('position',3),gas=attribute('gasPoint',4)
   const eye=attribute('gasEye',3),params=attribute('gasFlow',4)
+  const first=attribute('gasA',4),last=attribute('gasB',3)
+  const aLocal=v(),bLocal=v()
+  function project(out,at,q,scale){
+    d.subVectors(at,q.p).multiplyScalar(1/scale)
+    return out.set(d.dot(x),d.dot(y),d.dot(z))
+  }
   const mesh=new T.Mesh(g,radiance(terrainDepth))
   mesh.name='Ash • turbulent combustion'
   mesh.renderOrder=1.5
@@ -128,6 +135,13 @@ export function createCombustion(scene,camera,terrainDepth){
     d.subVectors(camera.position,q.local).multiplyScalar(1/scale)
     const ex=d.dot(x),ey=d.dot(y)/stretch,ez=d.dot(z)
     if(Math.abs(ex)<radius&&Math.abs(ez)<radius&&ey>base&&ey<ceiling)return false
+    // Sample the moving obstruction in the tilted basis of this fuel plume.
+    // Ground plumes have uniform scale. Airborne plumes never use the field.
+    const obstacle=!flight&&q.obstacle
+    if(obstacle){
+      project(aLocal,obstacle.a,q,scale)
+      project(bLocal,obstacle.b,q,scale)
+    }
     for(let i=0;i<8;i++){
       const k=count*8+i,a=i&1?radius:-radius,b=i&2?ceiling:base,c=i&4?radius:-radius
       corner.copy(q.local).addScaledVector(x,a*scale).addScaledVector(y,b*scale*stretch).addScaledVector(z,c*scale)
@@ -135,6 +149,8 @@ export function createCombustion(scene,camera,terrainDepth){
       gas.setXYZW(k,a,b,c,flight?-1:q.seed)
       eye.setXYZ(k,ex,ey,ez)
       params.setXYZW(k,q.phase,heat,scale,stretch)
+      first.setXYZW(k,aLocal.x,aLocal.y,aLocal.z,obstacle?obstacle.radius/scale:-2)
+      last.setXYZ(k,bLocal.x,bLocal.y,bLocal.z)
     }
     count++
     return true
@@ -142,7 +158,7 @@ export function createCombustion(scene,camera,terrainDepth){
   function finish(){
     mesh.visible=count>0
     g.setDrawRange(0,count*sides.length)
-    if(count)for(const a of [position,gas,eye,params])a.needsUpdate=true
+    if(count)for(const a of [position,gas,eye,params,first,last])a.needsUpdate=true
     count=0
   }
   return {add,finish}

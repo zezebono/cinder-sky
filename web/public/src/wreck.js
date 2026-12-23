@@ -3,6 +3,7 @@
 import * as T from 'three'
 import {createAirContact} from './airContact.js'
 import {createAirDamage} from './airDamage.js'
+import {punctureSample} from './puncture.js'
 import {takeHit} from './integrity.js'
 import {engineTrails} from './engines.js'
 import {disposeCreases,prepareEdits} from './buckle.js'
@@ -84,11 +85,30 @@ export async function createWreck(app,sound){
   const fx=createAsh(scene,camera,ground,app.lighting,app.terrainDepth),chips=glass(),scraps=makeScraps(),pieces=new Set()
   const engineSmoke=engineTrails(fx)
   const edits=new Map()
+  // A single displayed frame can span several simulation ticks. Paint
+  // fresh damage first, then spend one preparation budget per frame.
+  // An immediate crash still binds the surviving surface synchronously.
+  let editsPaused=false
+  function resumeEdits(){editsPaused=false}
+  function deferEdits(){
+    if(!app.beforeDraw)return
+    editsPaused=true
+    app.beforeDraw.add(resumeEdits)
+  }
   const zero=v(),a=v(),b=v(),c=v(),path=new T.Line3()
   const crash=createCrash(app,fx,loose,hold,scraps)
   // Use the actual buffers and materials, without firing an emitter,
   // moving the camera, or consuming the simulation's random stream.
   if(app.prepareMaterials){
+    const lips=new T.Group()
+    const rim=punctureSample(),pilotRim=rim.clone()
+    pilotRim.receiveShadow=pilotRim.castShadow=true
+    rim.frustumCulled=pilotRim.frustumCulled=false
+    // The cut edge survives a crash and gets the same clip plane as its panel.
+    lips.add(rim.clone())
+    app.clipWreck?.(lips)
+    lips.add(rim,pilotRim)
+    app.prepareMaterials(lips,true)
     const group=new T.Group()
     for(const mesh of [...scene.children.slice(firstEffect),scraps[0]]){
       if(!mesh.isMesh)continue
@@ -111,6 +131,8 @@ export async function createWreck(app,sound){
   }
   function clear(){
     edits.clear()
+    app.beforeDraw?.delete(resumeEdits)
+    editsPaused=false
     for(const item of pieces)remove(item)
     physics.clear()
     fx.clear()
@@ -219,6 +241,7 @@ export async function createWreck(app,sound){
     if(damage){
       const skin=art.wound(shell,s,local,plan)
       edits.set(shell,prepareEdits(shell,s.plane))
+      deferEdits()
       eject(damage,p,q,speed,v(),skin)
       const kick=damage.push.clone().applyQuaternion(q)
       scatter(point,q,speed.clone().addScaledVector(kick,6),damage.fragment?5:3,8)
@@ -623,7 +646,8 @@ export async function createWreck(app,sound){
     fx.step(dt,player)
     spray.step(dt,player)
     crash.step(dt,player)
-    if(edits.size){
+    if(edits.size&&!editsPaused){
+      deferEdits()
       const until=performance.now()+1
       for(const [shell,pending] of edits){
         while(performance.now()<until){

@@ -1,12 +1,13 @@
 // Bind the visible skin, canopy, internal fittings and control surfaces to
 // the same moving ribs. No rotations, release order or poses are animated.
 import * as T from 'three'
-import {ripSkin,disposeCut,centerCut} from './rip.js'
+import {ripSkin,disposeCut,centerCut,ownCut} from './rip.js'
 import {profile,structure,survivingProfile} from './truss.js'
 import {drawRibs} from './skinRibs.js'
 const v=(...a)=>new T.Vector3(...a)
 const cache=new WeakMap(),owners=new WeakSet(),seams=new WeakMap()
 const stride=19,bindings=new WeakMap()
+const identity=new T.Matrix4()
 
 // Compact each indexed part once. The intact craft shares attributes across
 // partitions. A torn wing must be free to move its side of the seam alone.
@@ -67,8 +68,58 @@ function bind(mesh,part,spec,bounds){
   if(sourceIds)for(let i=0;i<size;i++)ids[i]=sourceIds[unique[i]]
   geometry.userData.sourceIndex=ids
   const rest={geometry,data,size,material,bounds,version:p.version}
+  // Keep only buffer identities, never another copy of the factory skin.
+  if(index&&!sourceIds&&!bounds&&m.equals(identity)){
+    rest.inputs={index}
+    for(const [key,a] of Object.entries(source.attributes))rest.inputs[key]=a.array
+  }
   cache.set(source,rest)
   return rest
+}
+
+// bind already remapped factory indices and transformed and normalized the
+// skin. Copy into independently disposable floats for the first airborne hit.
+// Leave edited panels, other transforms and other formats to compact().
+export function copyPreparedPanel(source,matrix){
+  const rest=cache.get(source),inputs=rest?.inputs
+  if(!inputs||!matrix.equals(identity)||source.userData.sourceIndex||
+    source.index?.array!==inputs.index||source.index.version)return null
+  const {geometry,data,size,material}=rest
+  const attrs=source.attributes
+  if(attrs.position?.itemSize!==3||attrs.normal?.itemSize!==3||attrs.tangent)return null
+  const entries=Object.entries(attrs)
+  for(const [key,a] of entries){
+    if(a.version||a.isInterleavedBufferAttribute||a.array!==inputs[key])return null
+    if(key==='position'||key==='normal'){
+      if(!(a.array instanceof Float32Array)||a.normalized)return null
+    }else{
+      const saved=geometry.attributes[key]
+      if(!saved||a.itemSize!==saved.itemSize||a.normalized!==saved.normalized)return null
+      if(!(a.array instanceof Float32Array&&!a.normalized)&&
+        !(a.array instanceof Uint16Array&&a.normalized&&!a.isFloat16BufferAttribute))return null
+    }
+  }
+  const g=ownCut(new T.BufferGeometry())
+  g.setIndex(new T.BufferAttribute(new inputs.index.constructor(geometry.index.array),1))
+  g.userData.sourceIndex=new Int32Array(geometry.userData.sourceIndex)
+  g.groups=source.groups.map(x=>({...x}))
+  for(const [key,a] of entries){
+    let out
+    if(key==='position')out=material.slice()
+    else if(key==='normal'){
+      out=new Float32Array(size*3)
+      for(let i=0,k=4;i<out.length;i+=3,k+=8){
+        out[i]=data[k];out[i+1]=data[k+1];out[i+2]=data[k+2]
+      }
+    }else{
+      out=new Float32Array(geometry.attributes[key].array)
+      if(a.normalized)for(let i=0;i<out.length;i++)out[i]/=65535
+    }
+    const attr=new T.BufferAttribute(out,a.itemSize)
+    if(key==='position'||key==='normal')attr.needsUpdate=true
+    g.setAttribute(key,attr)
+  }
+  return g
 }
 
 // Air hits replace or mutate just the affected panels. Spread the new

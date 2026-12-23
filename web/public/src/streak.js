@@ -2,8 +2,9 @@
 // the whole wisp with the current lens, including after a camera cut.
 import * as T from 'three'
 import {wispBatch} from './festival.js'
+import {glowMaterial,warmEffects} from './shotTerrain.js'
 
-export function createStreak(scene,camera){
+export function createStreak(scene,camera,terrainDepth,prepareMaterials){
   const n=128,rgba=new Uint8ClampedArray(n*n*4)
   for(let i=0;i<n*n;i++){
     const x=(i%n+.5)/n-.75,y=((i/n|0)+.5)/n-.5
@@ -19,14 +20,15 @@ export function createStreak(scene,camera){
   map.minFilter=T.LinearMipmapLinearFilter
   map.generateMipmaps=map.needsUpdate=true
   // A warm edge stays visible on white clouds where additive light clips.
-  const stroke=new T.Sprite(new T.SpriteMaterial({map,
-    transparent:true,depthWrite:false,fog:false,toneMapped:false}))
+  const stroke=new T.Sprite(glowMaterial({map,
+    transparent:true,depthWrite:false,fog:false,toneMapped:false},terrainDepth))
   stroke.center.set(.75,.5)
   stroke.renderOrder=8
   stroke.visible=false
   stroke.name='Cinder Sky • glint'
   scene.add(stroke)
-  const smoke=wispBatch(scene),white=[.93,.923,.882],smooth=T.MathUtils.smoothstep
+  const smoke=wispBatch(scene,terrainDepth),white=[.93,.923,.882],smooth=T.MathUtils.smoothstep
+  warmEffects(prepareMaterials,stroke,smoke.mesh)
   const life=.74,capacity=192
   const samples=Array.from({length:capacity},()=>({
     p:new T.Vector3(),axis:new T.Vector3(),screen:new T.Vector3(),t:0,span:0

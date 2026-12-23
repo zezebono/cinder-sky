@@ -1,14 +1,15 @@
 // Short, telegraphed bursts for the arcade opponent. As in burst.js the
 // scene follows the player, but each pulse keeps its world direction.
 import * as T from 'three'
+import {shotTerrain,effectMaterial,warmEffects} from './shotTerrain.js'
 
 const vector=()=>new T.Vector3()
 const speed=860, life=.83
 
-function lights(scene){
+function lights(scene,terrainDepth){
   const geometry=new T.SphereGeometry(1,8,6)
-  const material=(color,opacity)=>new T.MeshBasicMaterial({color,opacity,
-    transparent:true,blending:T.AdditiveBlending,depthWrite:false,fog:false,toneMapped:false})
+  const material=(color,opacity)=>effectMaterial({color,opacity,
+    transparent:true,blending:T.AdditiveBlending,depthWrite:false,fog:false,toneMapped:false},terrainDepth)
   const core=material(0xffdea4,.98),rim=material(0xff4825,.46)
   const pixels=new Uint8Array(32*32*4)
   for(let i=0;i<1024;i++){
@@ -36,8 +37,10 @@ function lights(scene){
   return {shots:[pulse(),pulse(),pulse()],muzzle:flash(),spark:flash()}
 }
 
-export function createReturnFire(scene,ground,sound){
-  const {shots,muzzle,spark}=lights(scene)
+export function createReturnFire(scene,ground,sound,prepareMaterials,terrainDepth){
+  const {shots,muzzle,spark}=lights(scene,terrainDepth),trace=shotTerrain()
+  // The muzzle may be off screen until the first contact.
+  warmEffects(prepareMaterials,shots[0].mesh,spark)
   const before=new T.Matrix4(),start=vector(),motion=vector(),origin=vector()
   const axis=vector().set(0,0,1),forward=vector(),aim=vector(),wander=vector()
   let clock,wait,focus,round,fired,hits,count,warning,glow,flash
@@ -62,13 +65,15 @@ export function createReturnFire(scene,ground,sound){
       p.age+=dt
       p.point.addScaledVector(p.dir,speed*dt).sub(state.motion)
       p.mesh.visible=false
-      if(p.age>=life||state.altitude+p.point.y<=Math.max(0,ground(state.east+p.point.x,state.south+p.point.z))){
-        p.age=life
-        continue
-      }
+      if(p.age>=life)continue
       // The start belongs to the previous player-centred frame and the
       // end to this one. probe handles rotation and torn-away panels.
       const hit=contacts.probe(start,p.point,before)
+      trace.begin(state,start)
+      if(trace.impact(ground,p.point,hit?.fraction)<=1){
+        p.age=life
+        continue
+      }
       if(hit){
         p.age=life
         hits++

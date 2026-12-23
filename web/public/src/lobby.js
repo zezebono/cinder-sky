@@ -12,15 +12,27 @@ export function invitation(id,jet,sky){
   return link.href
 }
 
-export function createLobby({screen,onResult,onEnd,size=0,onEliminated}){
+export function createLobby({screen,onResult,onEnd,size=0,onEliminated,onRoom,onNotice}){
   let timer,seconds=0,error=''
   function eventReceived(event){
     switch(event.type){
+      case 'room':
+        lobby.snapshot=event
+        lobby.size=event.capacity/2
+        lobby.count=event.players.length
+        onRoom(event)
+        break
+      case 'notice':
+        onNotice(t(event.message))
+        break
       case 'queue':
         lobby.count=event.count
         screen('queue')
         break
       case 'start':{
+        // A rematch must wait for the post-result roster. The last
+        // preflight snapshot still contains the previous ready flags.
+        lobby.snapshot=null
         seconds=3
         screen('countdown')
         if(!lobby.room)return
@@ -52,7 +64,7 @@ export function createLobby({screen,onResult,onEnd,size=0,onEliminated}){
     }
   }
   const lobby={
-    size,count:0,room:null,invite:'',
+    size,count:0,room:null,invite:'',custom:false,snapshot:null,endedMode:null,
     // Keep the server message and timer state independent of the display language.
     get error(){return error?t(error):''},
     get launchLabel(){return t('Launch in {seconds}s',{seconds})},
@@ -60,13 +72,24 @@ export function createLobby({screen,onResult,onEnd,size=0,onEliminated}){
       clearTimeout(timer)
       lobby.room?.close()
       lobby.room=null
+      lobby.snapshot=null
+      lobby.endedMode=null
       lobby.invite=''
       lobby.count=0
     },
     end(message){
+      // The end screen needs the confirmed mode, never the old room or its roster.
+      const mode=lobby.custom&&lobby.room?.slot>=0?lobby.room.mode:null
       lobby.close()
+      lobby.endedMode=mode
       error=message
       onEnd()
+    },
+    enter(custom,jet){
+      lobby.close()
+      error=''
+      lobby.custom=true
+      lobby.room=openSession({jet,custom,onEvent:eventReceived})
     },
     prepare(jet){
       lobby.close()

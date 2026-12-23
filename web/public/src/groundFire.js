@@ -21,7 +21,15 @@ export function visibleMetres(terrainDepth){
   return terrainDepth?solid.min(terrainDepth.mul(100000).sub(range)):solid
 }
 
-export function burningFuel(start,dir,step,phase,seed,energy,trans,count){
+// Capsule endpoints share the space of the ray. A negative radius disables
+// the holdout for plumes without a surviving piece of metal.
+export function metalGap(p,a,b){
+  const axis=b.sub(a.xyz),offset=p.sub(a.xyz)
+  const t=offset.dot(axis).div(axis.dot(axis).max(.000001)).saturate()
+  return offset.sub(axis.mul(t)).length().sub(a.w)
+}
+
+export function burningFuel(start,dir,step,phase,seed,energy,trans,count,a,b){
   const {vec3,float,mix,Loop}=T.TSL
   const ramp=palettes.flame
   const edge=vec3(...ramp.edge).mul(.54),body=vec3(...ramp.body).mul(.79),white=vec3(...ramp.core)
@@ -46,10 +54,13 @@ export function burningFuel(start,dir,step,phase,seed,energy,trans,count){
     const fuel=float(.87).sub(radial.mul(.54)).sub(h.mul(.163)).add(current).toVar()
     const envelope=p.xz.length().smoothstep(1.85,2.55).oneMinus()
       .mul(p.y.smoothstep(-.56,.18)).mul(h.smoothstep(5.47,6.72).oneMinus())
-    const heat=fuel.add(rim.mul(.196)).sub(roll.w.abs().mul(.15)).toVar()
+    const gap=metalGap(p,a,b).toVar()
+    const contact=gap.smoothstep(.02,.54).oneMinus()
+    const heat=fuel.add(rim.mul(.196)).sub(roll.w.abs().mul(.15))
+      .add(contact.mul(rim.mul(.18).add(.082))).toVar()
     const flame=heat.smoothstep(-.07,.25).mul(rim.mul(1.8).add(.74))
     const soot=fuel.smoothstep(-.42,.13).mul(h.smoothstep(.66,3.59)).mul(.92)
-    const optical=flame.add(soot).mul(envelope).mul(step)
+    const optical=flame.add(soot).mul(envelope).mul(gap.smoothstep(-.035,.12)).mul(step)
     const alpha=optical.negate().exp().oneMinus().toVar()
     const k=heat.mul(1.07).add(rim.mul(.13)).add(.033).saturate().toVar()
     const ember=mix(vec3(.019,.014,.013),edge,k.smoothstep(.02,.28))

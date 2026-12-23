@@ -1,39 +1,49 @@
 import {t,language} from './i18n.js'
 
-// Slot parity identifies the team. The HUD always uses cyan for allies and
-// orange for threats, even when the local callsign belongs to RED.
+// A survival slot identifies one pilot. Only team rooms use slot parity
+// to decide who gets friendly markers and continuous radar information.
 const team=slot=>slot%2?'RED':'BLUE'
-export const callSign=slot=>team(slot)+' '+(1+Math.floor(slot/2))
-const allied=(a,b)=>(a&1)===(b&1)
+export const callSign=(slot,mode)=>mode==='survival'?'P'+(slot+1):team(slot)+' '+(1+Math.floor(slot/2))
+const allied=(group,other)=>group.mode!=='survival'&&(group.slot&1)===(other&1)
 const friendly='#79faff',hostile='#ff9976'
 const fields=['team','slot','squadSize','targetSlot','wingmen','enemies']
 const displacements=[[0,0],[36,0],[-36,0],[0,-36],[0,36],[36,-36],[-36,-36],[36,36],[-36,36]]
 
 export function createSquadHUD(canvas,c,label,stroke){
   const data=canvas.dataset
+  const pad=document.getElementById('padStatus')
   let button,buttonLanguage,alive=0,foes=0,previous,lastTarget,lastLosses
   function sync(group){
     if(!group){
       if(previous){
         previous=null
         for(const field of fields)delete data[field]
+        delete data.alive
         button?.remove()
         button=null
         buttonLanguage=undefined
       }
       return
     }
-    const {slot,target,dead,size}=group
+    const {slot,target,dead,size,mode}=group
     if(group===previous&&lastTarget===target&&lastLosses===dead.size)return
     previous=group
     lastTarget=target
     lastLosses=dead.size
-    alive=foes=size
-    for(const fallen of dead){
-      if(allied(slot,fallen))alive--
-      else foes--
+    const survival=mode==='survival'
+    if(survival){
+      alive=2*size-dead.size
+      foes=alive-Number(!dead.has(slot))
+      data.alive=String(alive)
+    }else{
+      delete data.alive
+      alive=foes=size
+      for(const fallen of dead){
+        if(allied(group,fallen))alive--
+        else foes--
+      }
     }
-    const values=[team(slot),slot,size,target,alive-Number(!dead.has(slot)),foes]
+    const values=[survival?'FFA':team(slot),slot,size,target,survival?0:alive-Number(!dead.has(slot)),foes]
     for(let i=0;i<fields.length;i++){
       const value=String(values[i])
       if(data[fields[i]]!==value)data[fields[i]]=value
@@ -65,14 +75,16 @@ export function createSquadHUD(canvas,c,label,stroke){
     }
   }
 
-  function strip(group,w,h,corner,touch){
-    const {slot,target,size}=group
-    const crowded=w<560&&h>w
+  function strip(group,w,h,corner,touch,menuBottom){
+    const {slot,target,size,mode}=group
+    // The transparent touch target must clear the surrender button too.
+    // Fold the whole strip onto the next row, including on square screens.
+    const crowded=w<560&&h>w||touch&&w<=460
     const k=Math.min(1.1,Math.max(.55,corner),w/(crowded?650:500))
-    const switchable=foes>1
+    const switchable=foes>1&&!group.dead.has(slot)
     const half=switchable?196:153
-    const x=crowded?Math.min(w-12-half*k,w*.64):w*.5
-    const y=crowded?Math.max(82,.09*h):Math.max(14,.038*h)
+    const x=crowded&&h>w?Math.min(w-12-half*k,w*.64):w*.5
+    const y=crowded?Math.max(82,.09*h,menuBottom+26):Math.max(14,.038*h)
     c.save()
     c.translate(x,y);c.scale(k,k)
     c.fillStyle='rgba(3,23,32,.66)'
@@ -81,22 +93,31 @@ export function createSquadHUD(canvas,c,label,stroke){
     c.lineTo(10-half,21);c.fill()
     const mid=switchable?-37:0
     c.translate(mid,0)
-    for(const sign of [-1,1]){
-      const own=sign<0,count=own?alive:foes,color=own?friendly:hostile
-      const name=own?callSign(slot):foes?callSign(target):'—'
-      label(name,sign*96,-1,21,'center',color)
-      label(count,sign*25,0,26,'center',color)
-      for(let n=0;n<size;n++){
-        c.fillStyle=n<count?color:'#d3f4fd38'
-        c.fillRect(sign*96+(n-size/2)*22+2,15,18,3)
+    if(mode==='survival'){
+      label(callSign(slot,mode),-118,0,23,'center',friendly)
+      label('ALIVE',-55,0,19,'center','#ecffff')
+      label(alive+'/'+(size*2),0,0,23,'center','#ecffff')
+      label('TGT',62,0,19,'center',hostile)
+      label(foes&&!group.dead.has(target)?callSign(target,mode):'—',113,0,23,'center',hostile)
+    }else{
+      for(const sign of [-1,1]){
+        const own=sign<0,count=own?alive:foes,color=own?friendly:hostile
+        const name=own?callSign(slot):foes?callSign(target):'—'
+        label(name,sign*96,-1,21,'center',color)
+        label(count,sign*25,0,26,'center',color)
+        for(let n=0;n<size;n++){
+          c.fillStyle=n<count?color:'#d3f4fd38'
+          c.fillRect(sign*96+(n-size/2)*22+2,15,18,3)
+        }
       }
+      c.beginPath();c.moveTo(-3,11);c.lineTo(3,-11);stroke('#d7ebee',2)
     }
-    c.beginPath();c.moveTo(-3,11);c.lineTo(3,-11);stroke('#d7ebee',2)
     if(switchable){
       c.beginPath()
       c.rect(144,-14,72,28)
       stroke('#abcbd4',1.5)
-      label(touch?t('NEXT'):'TAB',180,0,19,'center','#ecffff')
+      const key=touch?t('NEXT'):pad?.dataset?.state==='connected'?'R3':'TAB'
+      label(key,180,0,19,'center','#ecffff')
     }
     c.restore()
     if(switchable&&touch)targetButton(x+7*k,Math.max(0,y-22),(half-7)*k,44)
@@ -104,7 +125,7 @@ export function createSquadHUD(canvas,c,label,stroke){
     if(button&&button.hidden!==hidden)button.hidden=hidden
   }
 
-  function paint(focus,w,h,corner,touch,gauges){
+  function paint(focus,w,h,corner,touch,gauges,menuBottom=0){
     const group=focus.squad
     const k=Math.max(.61,Math.min(1.12,corner))
     // Keep labels away from the selected target, its range and the edges.
@@ -119,7 +140,7 @@ export function createSquadHUD(canvas,c,label,stroke){
     }
     for(const jet of group.contacts){
       if(jet.slot===group.target||jet.covered||jet.off||jet.behind)continue
-      const friend=allied(group.slot,jet.slot),color=friend?friendly:hostile
+      const friend=allied(group,jet.slot),color=friend?friendly:hostile
       const x=jet.x*w,y=jet.y*h
       c.save()
       c.translate(x,y);c.scale(k,k)
@@ -138,20 +159,24 @@ export function createSquadHUD(canvas,c,label,stroke){
           c.beginPath();c.moveTo(Math.sign(dx)*12,0);c.lineTo(dx,(v-y)/k*.54)
           stroke(color,1.25)
         }
-        label(callSign(jet.slot),dx,(v-y)/k,20,'center',color)
+        label(callSign(jet.slot,group.mode),dx,(v-y)/k,20,'center',color)
         used.push([u,v,85*k,25*k])
         break
       }
       c.restore()
     }
-    strip(group,w,h,corner,touch)
+    strip(group,w,h,corner,touch,menuBottom)
   }
 
-  function radar(group,project,heading,k,mx,my){
+  function radar(group,project,heading,k,mx,my,echo){
     const used=[[0,0,31],[mx,my,36*k]]
     for(const jet of group.contacts){
       if(jet.slot===group.target)continue
-      const friend=allied(group.slot,jet.slot),color=friend?friendly:hostile
+      const friend=allied(group,jet.slot),color=friend?friendly:hostile
+      if(!friend&&jet.covered){
+        echo(jet.slot)
+        continue
+      }
       const {x,y}=project(jet)
       // Formation spacing can project to a single pixel at 10 km. Move
       // crowded symbols along a short leader without changing the bearing.

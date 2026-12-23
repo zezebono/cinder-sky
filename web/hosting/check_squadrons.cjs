@@ -20,7 +20,7 @@ async function enter(browser,i){
   const jet=[0,3,5].includes(i)?'f22':'su57'
   const route=i?'?online&size='+size:'?match'
   await p.goto(new URL(route+'&jet='+jet,base).href,{waitUntil:'domcontentloaded',timeout:95000})
-  await p.waitForSelector('#load',{state:'hidden',timeout:95000})
+  await p.waitForSelector('body[data-backend] #load[hidden]',{state:'attached',timeout:95000})
   await phase(p,'ready')
   if(!i){
     await p.click('#publicMode')

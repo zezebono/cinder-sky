@@ -4,7 +4,8 @@ import * as T from 'three'
 import {Fn, Loop, vec2, vec3, vec4, float, cameraPosition, modelWorldMatrixInverse,
         positionLocal, positionView, viewportLinearDepth, cameraFar, cameraNear, min, texture, texture3D, screenCoordinate, uniform} from 'three/tsl'
 
-export function sonicMist(scene,craft,{erosion,offsets}){
+export function sonicMist(scene,craft,{erosion,offsets},airframe=null){
+  const axis=uniform(0)
   const strength=uniform(0), age=uniform(0), light=uniform(new T.Color())
   const tail=uniform(new T.Vector4())
   const material=new T.MeshBasicNodeMaterial({transparent:true,depthWrite:false,fog:false})
@@ -34,7 +35,15 @@ export function sonicMist(scene,craft,{erosion,offsets}){
       const edge=d.smoothstep(-.57,.13).mul(d.smoothstep(.22,2.83).oneMinus())
       const mask=r.smoothstep(.69,2.66).mul(r.add(noise).smoothstep(3.79,6.69).oneMinus())
         .mul(p.z.smoothstep(3.62,5.24).oneMinus())
-      const portion=edge.mul(mask).mul(noise.mul(1.45).add(.59).saturate())
+      const portion=edge.mul(mask).mul(noise.mul(1.45).add(.59).saturate()).toVar()
+      if(airframe){
+        // Convert the expanding, travelling shell back to jet-local metres.
+        // Keep a thin clear layer on the metal and a denser band just outside.
+        const gap=airframe.sample(p.mul(scale).add(vec3(0,0,axis))).toVar()
+        const band=gap.add(noise.mul(.16)).smoothstep(.18,.79).oneMinus()
+        const contact=gap.smoothstep(.025,.195).mul(band.mul(.52).add(1))
+        portion.mulAssign(contact.sub(1).mul(airframe.ready).add(1))
+      }
       sum.addAssign(portion)
       lit.addAssign(portion.mul(wave.z.mul(.49).add(p.y.mul(.077)).add(.95)))
     })
@@ -64,6 +73,7 @@ export function sonicMist(scene,craft,{erosion,offsets}){
     cone.quaternion.copy(craft.quaternion)
     cone.scale.set(growth*(plane?1.07:1),growth,.9+.38*fx.progress)
     const z=(plane?.59:.16)+fx.progress*4.8
+    axis.value=z
     cone.position.copy(center.set(0,0,z).applyQuaternion(craft.quaternion))
     tail.value.set(cone.scale.x,cone.scale.y,((plane?7.8:7.23)-z)/cone.scale.z,plane?2.49:1.89)
   }

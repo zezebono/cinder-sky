@@ -7,7 +7,7 @@ const url=new URL('../public/vendor/three.core.js',import.meta.url).href
 registerHooks({resolve(s,ctx,next){return s==='three'?{shortCircuit:true,url}:next(s,ctx)}})
 const T=await import('three')
 const {GLTFLoader}=await import('../public/vendor/loaders/GLTFLoader.js')
-const {sliceGeometry}=await import('../public/src/slice.js')
+const {sliceGeometry,sliceOpening}=await import('../public/src/slice.js')
 const v=(...args)=>new T.Vector3(...args)
 const near=(a,b,tol=1e-6)=>assert.ok(Math.abs(a-b)<tol,`${a} vs ${b}`)
 function area(g,check=false){
@@ -24,6 +24,66 @@ function area(g,check=false){
   }
   return total
 }
+
+function checkOpening(source,distance){
+  const {positive,edges}=sliceGeometry(source,distance)
+  let calls=0
+  const opened=sliceOpening(source,(...args)=>{calls++;return distance(...args)})
+  assert.equal(calls,source.index?.count===0?0:source.attributes.position.count)
+  assert.deepEqual(Object.keys(opened).sort(),['edges','positive'])
+  assert.deepEqual(opened.edges,edges)
+  // The rolled rim uses the point objects themselves as shared vertex IDs.
+  assert.equal(new Set(opened.edges.flat()).size,new Set(edges.flat()).size)
+  const kept=opened.positive
+  if(!positive||positive===source)return assert.equal(kept,positive)
+  assert.notEqual(kept,source)
+  assert.deepEqual(kept.index.array,positive.index.array)
+  assert.deepEqual(kept.groups,positive.groups)
+  assert.deepEqual(kept.userData,positive.userData)
+  assert.deepEqual(Object.keys(kept.attributes),Object.keys(positive.attributes))
+  for(const [name,attr] of Object.entries(kept.attributes)){
+    const expected=positive.attributes[name]
+    assert.equal(attr.itemSize,expected.itemSize)
+    assert.equal(attr.normalized,expected.normalized)
+    assert.deepEqual(attr.array,expected.array)
+    assert.notEqual(attr.array.buffer,source.attributes[name].array.buffer)
+  }
+}
+
+test('openings match both contour directions, including coincident edges and empty material groups',()=>{
+  const sheet=new T.PlaneGeometry(6,4,4,2)
+  const count=sheet.attributes.position.count
+  sheet.setAttribute('color',new T.Uint8BufferAttribute(Uint8Array.from({length:count*4},(_,i)=>i*17),4,true))
+  sheet.setAttribute('tangent',new T.Float32BufferAttribute(Array(count).fill([1,0,0,-1]).flat(),4))
+  for(let i=0;i<sheet.index.count;i+=6)sheet.addGroup(i,6,10+i)
+  for(const g of [sheet,sheet.toNonIndexed()]){
+    g.userData.sourceIndex=Int32Array.from({length:g.attributes.position.count},(_,i)=>100+i)
+    const before=g.clone(),ids=g.userData.sourceIndex.slice()
+    for(const distance of [x=>x,x=>-x,(x,y)=>x-.37*y-.25,(x,y)=>x*x+y*y-3]){
+      checkOpening(g,distance)
+    }
+    assert.deepEqual(g.index?.array,before.index?.array)
+    assert.deepEqual(g.groups,before.groups)
+    assert.deepEqual(g.userData.sourceIndex,ids)
+    for(const [name,attr] of Object.entries(g.attributes))assert.deepEqual(attr.array,before.attributes[name].array)
+  }
+})
+
+test('openings retain the original no-cut behavior for empty, tangent and degenerate sheets',()=>{
+  const g=new T.PlaneGeometry(2,2,2,2)
+  for(const d of [()=>1,()=>-1,()=>0,x=>x*1e-8,x=>x-1,x=>x+1])checkOpening(g,d)
+  assert.equal(sliceOpening(g,()=>0).positive,g)
+  assert.deepEqual(sliceOpening(g,()=>-1),{positive:null,edges:[]})
+  const flat=new T.BufferGeometry()
+  flat.setAttribute('position',new T.Float32BufferAttribute([1,0,0, 2,0,0, 1,1,0, -1,0,0],3))
+  // The only negative vertex is unreferenced, repeated, or on a line.
+  for(const index of [[],[0,1,2],[0,1,2,3,3,0],[0,1,2,0,1,3],[0,1,3]]){
+    flat.setIndex(index)
+    checkOpening(flat,x=>x)
+    checkOpening(flat,x=>-x)
+  }
+  checkOpening(new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute([],3)),x=>x)
+})
 
 test('split within triangles preserves winding, area, custom channels and original IDs on both sides',()=>{
   const src=new T.PlaneGeometry(2,2)

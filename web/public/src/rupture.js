@@ -45,6 +45,7 @@ export function fracture(shell,plane,hit){
 
 export function damageArt(app){
   const catalogs=new WeakMap(),live=new Map()
+  const preparedCockpits=new WeakSet()
   function paint(shell){
     const source=shell.getObjectByName('Monocoque')?.material
     return {layer:source&&app.damageCoat?.(source),refs:0}
@@ -69,7 +70,37 @@ export function damageArt(app){
           sample.frustumCulled=false
           group.add(sample)
         }
+        // Surviving hits keep the original coat without the wreck shader.
+        // The pilot's replacement skin receives shadows, the rival's does not.
+        // Intact panels use the GLB's normalized colors. Cut panels expand
+        // their colors to floats. Compile the latter on a tiny placeholder.
+        const skin=shell.getObjectByName('Monocoque').geometry
+        const cut=new T.PlaneGeometry()
+        cut.setAttribute('color',new T.Float32BufferAttribute(16,4))
+        // A hit before ground contact leaves a cut panel on the wreck.
+        const torn=new T.Mesh(cut,coat.layer.material)
+        torn.frustumCulled=false
+        group.add(torn)
         app.clipWreck(group)
+        for(const geometry of [skin,cut])for(const shadow of [false,true]){
+          const sample=new T.Mesh(geometry,coat.layer.material)
+          sample.receiveShadow=sample.castShadow=shadow
+          sample.frustumCulled=false
+          group.add(sample)
+        }
+        // A damaged fuselage may expose glazing hidden behind the helmet.
+        // Wait for the active sky and lights before compiling these passes.
+        const root=app.craft?.children[0]
+        if(root&&!preparedCockpits.has(root)){
+          preparedCockpits.add(root)
+          root.traverse(mesh=>{
+            if(!mesh.isMesh||!['Visor','Cowl glass'].includes(mesh.material.name))return
+            const sample=new T.Mesh(mesh.geometry,mesh.material)
+            sample.receiveShadow=mesh.receiveShadow
+            sample.frustumCulled=false
+            group.add(sample)
+          })
+        }
         app.prepareMaterials(group)
       }
     }

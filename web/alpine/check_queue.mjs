@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {setLanguage} from '../public/src/i18n.js'
 import {koMatch} from '../public/src/ko-match.js'
 import {createLobby} from '../public/src/lobby.js'
+import {showMatch} from '../public/src/match.js'
 
 function setup(t,size,slot=0){
   t.mock.timers.enable({apis:['Date','setInterval','setTimeout']})
@@ -20,7 +21,7 @@ function setup(t,size,slot=0){
     emit(type,info={}){this.onmessage({data:JSON.stringify({type,...info})})}
   }
   const lobby=createLobby({
-    size,screen:phase=>events.push(phase),onEliminated:m=>events.push(['down',m.slot]),
+    size,onRoom:()=>{},screen:phase=>events.push(phase),onEliminated:m=>events.push(['down',m.slot]),
     onResult:m=>events.push(['result',m.won]),onEnd:()=>events.push('ended')
   })
   t.after(()=>{lobby.close();Object.assign(globalThis,globals)})
@@ -136,4 +137,60 @@ test('an active countdown and a closed room keep their state across language cha
     t.mock.timers.tick(60000)
     assert.deepEqual(events,['connecting','countdown','ended'])
   }finally{setLanguage('en')}
+})
+
+// Render the real end panel after session cleanup. The menu may change
+// language after the socket and all private room data have been discarded.
+function endPanel(lobby){
+  const nodes={}
+  const node=id=>nodes[id]??={
+    dataset:{},firstChild:{},classList:{toggle(){}},setAttribute(){},
+    querySelector:key=>node(id+key),querySelectorAll:()=>[]
+  }
+  document.body={dataset:{},toggleAttribute(){}}
+  document.getElementById=node
+  showMatch('ended','Su-57','F-22',null,lobby)
+  assert.equal(nodes.formation.hidden,true)
+  assert.equal(nodes.objective.textContent,lobby.error)
+  return nodes
+}
+
+for(const size of [2,3])test(2*size+'-pilot survival disconnect keeps its mode until a new room is entered',t=>{
+  const {lobby,events,sockets,roster}=setup(t,size)
+  t.mock.method(performance,'now',()=>Date.now())
+  t.after(()=>setLanguage('en'))
+  const players=roster.map(p=>({...p,ready:false,host:p.slot===1}))
+  function join(mode,id){
+    lobby.enter({id},'su57')
+    const ws=sockets.at(-1)
+    ws.emit('room',{id,mode,slot:0,players,map:'lake',visibility:'private',capacity:size*2,name:'산악 호수'})
+    assert.equal(lobby.error,'')
+    assert.ok(lobby.room.ready())
+    ws.emit('start',{round:7,size,slot:0,roster})
+    return ws
+  }
+  const ws=join('survival','ab'.repeat(16))
+  t.mock.timers.tick(3100)
+  ws.emit('eliminated',{round:7,slot:0,cause:'gun'})
+  const timeout='You were disconnected after 45 seconds of inactivity.'
+  if(size===2)ws.emit('error',{message:timeout})
+  else ws.onerror()
+  assert.deepEqual(events,['countdown','live',['down',0],'ended'])
+  assert.equal(lobby.room,null)
+  assert.equal(lobby.snapshot,null)
+  for(const [locale,mode,title,browse] of [['en','Survival','Match ended','Browse Rooms'],['ko','서바이벌','대전 종료','방 찾기']]){
+    setLanguage(locale)
+    const panel=endPanel(lobby)
+    assert.ok(panel.operation.textContent.includes(mode),panel.operation.textContent)
+    assert.doesNotMatch(panel.operation.textContent,/\d:\d|PNaN|undefined/)
+    assert.equal(panel.outcome.textContent,title)
+    if(size===2)assert.equal(panel.objective.textContent,locale==='ko'?koMatch[timeout]:timeout)
+    assert.ok(panel.bindings.textContent.includes(browse))
+  }
+  setLanguage('en')
+  join('teams','cd'.repeat(16)).onclose()
+  const panel=endPanel(lobby)
+  assert.ok(panel.operation.textContent.includes(size+':'+size))
+  assert.equal(panel.outcome.textContent,'Matchmaking ended')
+  assert.match(panel.bindings.textContent,/team size/)
 })

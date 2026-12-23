@@ -3,26 +3,27 @@
 import * as T from 'three'
 import {createAnimatedProp} from './prop.js'
 import {wispBatch} from './festival.js'
+import {glowMaterial} from './shotTerrain.js'
 
 const vec=()=>new T.Vector3()
 const smooth=T.MathUtils.smoothstep
 const life=1.95,capacity=240
 const white=[.92,.903,.853]
 
-export function passArt(scene,camera){
-  const {body,trail}=createAnimatedProp()
+export function passArt(scene,camera,terrainDepth){
+  const {body,trail}=createAnimatedProp(terrainDepth)
   body.name='Cinder Sky • inbound'
   body.castShadow=body.receiveShadow=false
   scene.add(body)
   const forward=vec().set(0,0,-1),eye=camera?.position??vec()
   // Retain a warm rim on bright clouds, even when additive light saturates.
   const halo=trail.children.find(child=>child.isSprite)
-  const ember=new T.Sprite(new T.SpriteMaterial({map:halo.material.map,
-    transparent:true,color:0xff9539,fog:false,depthWrite:false,toneMapped:false}))
+  const ember=new T.Sprite(glowMaterial({map:halo.material.map,
+    transparent:true,color:0xff9539,fog:false,depthWrite:false,toneMapped:false},terrainDepth))
   ember.position.z=.095
   ember.renderOrder=5
   trail.add(ember)
-  const smoke=wispBatch(scene)
+  const smoke=wispBatch(scene,terrainDepth)
   const samples=Array.from({length:capacity},()=>({
     source:vec(),p:vec(),axis:vec(),t:0,width:0,alpha:0,v:0
   }))

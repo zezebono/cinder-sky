@@ -8,8 +8,11 @@ const cache=new WeakMap()
 // diagonals of each 0.6 m cell. The latter catch oblique strikes.
 // These are real points on the mesh, not corners of an enclosing box.
 function support(geometry){
-  if(cache.has(geometry))return cache.get(geometry)
   const p=geometry.attributes.position,index=geometry.index
+  // A later hit can bend an already compacted panel in place.
+  const saved=cache.get(geometry),version=p.data?.version??p.version
+  if(saved&&saved.position===p&&saved.version===version&&
+    saved.index===index&&saved.indexVersion===index?.version)return saved.points
   const seen=new Uint8Array(p.count),cells=new Map(),dots=new Float64Array(7)
   for(let i=0,n=index?.count??p.count;i<n;i++){
     const id=index?index.getX(i):i
@@ -35,7 +38,7 @@ function support(geometry){
     xyz.push(p.getX(id),p.getY(id),p.getZ(id))
   }
   const points=new Float32Array(xyz)
-  cache.set(geometry,points)
+  cache.set(geometry,{points,position:p,version,index,indexVersion:index?.version})
   return points
 }
 
@@ -161,7 +164,7 @@ export function createAirContact(links,ground,flying=false){
 // here too, since it has no rigid-body proxy until after the collision.
 export function createFlightContact(shell,ground){
   const links=new Map(shell.children.map(node=>[node.name,{node}]))
-  const probe=createAirContact(links,ground,true)
+  let probe=createAirContact(links,ground,true),revision=shell.userData.damageRevision
   const h={position:new Vector3(),quaternion:new Quaternion(),velocity:new Vector3(),spin:new Vector3()}
   const from=new Vector3(),euler=new Euler(0,0,0,'YXZ')
   const start={position:from,quaternion:new Quaternion(),velocity:new Vector3(),spin:new Vector3()}
@@ -177,10 +180,17 @@ export function createFlightContact(shell,ground){
   }
   function save(s){pose(start,s)}
   function sweep(s){
+    // A partial tear replaces meshes inside a still-visible panel. Drop
+    // the old skin on damage or repair, but rebuild only near the surface.
+    if(revision!==shell.userData.damageRevision){
+      revision=shell.userData.damageRevision
+      probe=null
+    }
     const min=Math.min(from.y,s.altitude)
     const radius=12+Math.max(Math.abs(s.east-from.x),Math.abs(s.south-from.z))
     if(ground.ceiling&&min>radius+ground.ceiling(from.x,from.z,radius))return
     if(!ground.ceiling&&min>Math.max(0,ground(from.x,from.z))+radius*14)return
+    probe??=createAirContact(links,ground,true)
     probe.save(start)
     h.landed=h.water=false
     pose(h,s)

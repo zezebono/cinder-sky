@@ -2,6 +2,32 @@
 
 [High-speed turn](https://playcindersky.com/?studio&replay=R05&t=4.25) · [Cockpit combat](https://playcindersky.com/?studio&replay=R09) · [Su-57 materials](https://playcindersky.com/?studio&replay=R05&jet=su57&pass=material)
 
+## Airframe distance fields
+
+Run `node tools/bake_airframe_sdf.mjs` after editing either exterior mesh.
+The two gzip streams store a narrow signed distance band in jet-local metres
+at 10 cm intervals. WebGPU refines one R8 volume for the active aircraft.
+The surface is a rest-pose approximation. Turn vapor and the transonic
+collar use it for clearance, and lighting levels 3–5 use it for local
+occlusion. The renderer falls back to analytic vapor and the original
+lighting while the field is unavailable or the airframe is damaged.
+Use `&sdf=0` to isolate these effects. This switch leaves the separate
+cut-edge shader and the dynamic wreck capsules in place.
+
+For a local release served on port 8787, measure both aircraft in four
+scenes with the following command.
+
+```sh
+node web/qa/check_sdf_perf.cjs http://127.0.0.1:8787/ /tmp/cinder-frames.json 3
+```
+
+Use a fresh page per scene. Compare releases on the same machine without
+capturing video concurrently. The test waits for each WebGPU submission
+to finish. Its FPS includes simulation and queue synchronization and can
+exceed the display refresh rate. The resource counter measures requested
+texture and non-staging buffer bytes up to explicit destruction. The
+driver, swapchain, pipelines and garbage collection affect physical usage.
+
 ## Reproduce a scene
 
 Choose a scene and aircraft, then play and pause at the point you want to inspect. Focus the timeline and press an arrow key to move one simulation tick (1/60 s). Seeking backward may take a few seconds because the game resets the renderer and physics, then simulates from the start. Share the paused URL to reproduce the aircraft, time, seed, lighting, render pass and HUD on the same build.
@@ -58,6 +84,16 @@ node web/qa/capture.cjs --help
 2. Review images and measurements in the output folder's `index.html`. Check inputs, camera, impacts and cue timing in `results.json`. The default check fails if more than 1% of pixels differ by over 12/255 in any color channel, or if events, flight state or camera change. Review intentional visual changes before updating the baseline.
 3. Benchmark the final pass from time zero after warm-up. A check fails if the p50, p95 or p99 browser frame interval rises by more than 15% and by more than 1 ms. Inspect frames over 50 ms separately. Use the same machine, resolution, renderer and display refresh rate. Pause other intensive work.
 4. Record the scene, time, aircraft and evidence for each issue. Listen to the sound and check the controls in the game. Repeat the same checks after a fix. Keep reports and raw recordings out of the deployed site.
+
+## Check first-hit rendering
+
+With the local server running, use `node web/qa/check_damage.cjs http://127.0.0.1:8787/`. It steps across the first cannon hit and ground contact for both jets in R08 and the missile hit in R09. It checks that the contacts still occur and counts new WebGPU render pipelines or WebGL 2 program links on those frames. Use the regular benchmark to measure frame intervals and startup costs separately.
+
+## Check projectiles behind terrain
+
+Run `node web/qa/check_tracers.cjs http://127.0.0.1:8787/` against the local server. Chrome renders two remote tracers against known terrain distances in WebGPU and WebGL 2. Check that the nearer tracer stays visible when the ridge blocks only the distant one, and both return when the sightline clears. Run `node --test web/alpine/check_gunCrest.mjs` separately to check physical impacts.
+
+The same browser test covers an incoming missile, the outgoing glint, both smoke trails after the missiles disappear, two types of flares and an airburst. It changes the foreground distance on half the screen, then the entire screen, and finally restores the original view. Only covered pixels should disappear. The missile warning and live decoys must stay active under cover. The airburst smoke should expire even when hidden.
 
 ## Update browser libraries
 

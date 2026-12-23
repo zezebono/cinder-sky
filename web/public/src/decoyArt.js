@@ -1,6 +1,7 @@
 // The distant airshow fan. Keep the whole flourish in the frame in which
 // it began, so a later camera roll doesn't rotate the suspended brushwork.
 import * as T from 'three'
+import {effectMaterial,warmEffects} from './shotTerrain.js'
 
 const fade=T.MathUtils.smoothstep
 // delay, sweep, rise, drop, duration
@@ -41,7 +42,7 @@ function brushes(){
   return map
 }
 
-export function createDecoyArt(scene,camera){
+export function createDecoyArt(scene,camera,terrainDepth,prepareMaterials){
   const slices=64,max=arcs.length*(slices+38)+4
   const geo=new T.BufferGeometry(),faces=[]
   function attribute(name,n){
@@ -52,12 +53,14 @@ export function createDecoyArt(scene,camera){
   const pos=attribute('position',3),col=attribute('color',4),uv=attribute('uv',2)
   for(let i=0;i<4*max;i+=4)faces.push(i,i+1,i+2,i+2,i+1,i+3)
   geo.setIndex(faces)
-  const mesh=new T.Mesh(geo,new T.MeshBasicMaterial({map:brushes(),
-    transparent:true,vertexColors:true,fog:false,toneMapped:false,depthWrite:false}))
+  const mesh=new T.Mesh(geo,effectMaterial({map:brushes(),
+    transparent:true,vertexColors:true,fog:false,toneMapped:false,depthWrite:false},terrainDepth))
   mesh.name='Cinder Sky • golden fan'
   mesh.frustumCulled=mesh.visible=false
   mesh.renderOrder=-1
   scene.add(mesh)
+  // In a close pass the first decoy can appear on the impact frame.
+  warmEffects(prepareMaterials,mesh)
   const reduced=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')
   // The rendered tips and the game share world positions. Each arc keeps
   // its index and vector for the entire effect, including across restarts.
@@ -89,12 +92,12 @@ export function createDecoyArt(scene,camera){
     mesh.visible=false
     stars.fill(null)
   }
-  function start(position,scale=1,rotation=camera.quaternion){
+  function start(position,scale=1,rotation=camera.quaternion,visible=true){
     stopped.fill(Infinity)
     mesh.position.copy(position)
     mesh.scale.setScalar(scale)
     mesh.quaternion.copy(rotation)
-    mesh.visible=true
+    mesh.visible=visible
     age=0
     step(0)
   }

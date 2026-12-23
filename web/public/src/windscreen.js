@@ -50,8 +50,35 @@ function kit(root,roughness,metalness){
   return {add,block,pipe,patch,screw,finish}
 }
 
+// Turning past the wing exposes the ends of both sills. Tie them into the
+// rear deck and seat, sharing the two existing canopy material batches.
+function aftCabin(shell,rim,su,trim,edge){
+  shell.block(0,-.601,.648,1.12,.76,.091,rubber)
+  shell.block(0,-.247,.665,1.18,.066,.14,trim)
+  shell.block(0,-.443,.402,.399,.61,.191,black,.115)
+  shell.block(0,-.086,.416,.294,.44,.143,trim,.115)
+  shell.add(new T.CapsuleGeometry(.096,.244,5,20).scale(1.39,1,.64)
+    .rotateX(.115).translate(0,-.101,.332),su?0x303b45:0x373a36)
+  for(const s of [-1,1]){
+    const seam=[[s*.561,-.216,.59],[s*.551,-.216,.646],[s*.468,-.209,.669],[0,-.209,.668]]
+    shell.pipe(seam,.012,black,12)
+    rim.pipe(seam.map(([x,y,z])=>[x*.958,y-.003,z-.026]),.005,edge,12)
+    for(let i=0;i<4;i++)rim.screw(s*(.269+i*.074),-.214,.612,.005)
+    shell.block(s*.395,-.265,.593,.163,.078,.035,dark)
+    for(let i=0;i<8;i++)shell.block(s*(.335+i*.017),-.265,.575,.008,.047,.005,black)
+    shell.block(s*.153,-.084,.396,.038,.408,.102,black,.115)
+    rim.block(s*.154,-.078,.34,.025,.371,.012,worn,.115)
+    for(const y of [-.197,-.035,.074])
+      rim.add(new T.CylinderGeometry(.006,.007,.007,10).rotateX(PI/2)
+        .translate(s*.154,y,.333+y*.115),alloy)
+    shell.pipe([[s*.176,-.352,.324],[s*.224,-.177,.369],
+      [s*.208,-.117,.46],[s*.213,-.136,.556],[s*.248,-.233,.616]],.012,black,16)
+  }
+}
+
 function cabin(shell,rim,su){
   const trim=su?0x303947:0x434a50, edge=su?0x4c5a68:0x657079
+  aftCabin(shell,rim,su,trim,edge)
   shell.block(0,-.97,-.23,1.23,.07,1.8,black)
   if(su)shell.block(0,-.623,-.843,1.08,.677,.12,black)
   else shell.block(0,-.736,-.807,.85,.453,.1,black)

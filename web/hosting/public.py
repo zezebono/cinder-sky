@@ -32,8 +32,12 @@ MEDIA = {
     *(f'sky/thumb-{i}.jpg' for i in range(6)),
     # Retain the GLB fallback for browsers without DecompressionStream.
     *(f'models/{jet}{suffix}' for jet in ('f22','su57') for suffix in
-      ('.glb','.bin','-paint.jpg','-slope.png','-finish.png')),
+      ('.glb','.bin','-sdf.bin','-paint.jpg','-slope.png','-finish.png')),
 }
+POSTERS = {f'alpine/brief-{prefix}{jet}.webp' for prefix in ('', 'tall-') for jet in ('f22', 'su57')}
+PREVIEWS = POSTERS | {'alpine/relief-packed.bin',
+            'models/f22-packed.bin', 'models/su57-packed.bin',
+            'sky/volume-preview.png', 'sky/erosion-preview.png'}
 VERSIONED = {'src/screen.css', 'vendor/LICENSE', 'vendor/jolt-LICENSE.txt',
              'vendor/firey/LICENSE.txt', 'jeju/TAILFIN-LICENSE.txt'}
 RESOURCES = MEDIA | VERSIONED  # Also used by the offline edition.
@@ -95,7 +99,7 @@ def media_urls(folder):
         require(path.is_file() and path.stat().st_nlink == 1, f'Unexpected file: {path}')
         relative = path.relative_to(folder).as_posix()
         _, _, name = relative.partition('/')
-        require(name in MEDIA and name not in urls, f'Unexpected media: {relative}')
+        require(name in MEDIA | PREVIEWS and name not in urls, f'Unexpected media: {relative}')
         urls[name] = media_url(name, read(relative, folder))
         require(urls[name] == '/assets/' + relative, f'Modified media: {relative}')
     return urls
@@ -142,14 +146,36 @@ def main():
         require(key in js, f'Missing runtime dependency: {key}')
     require(js.keys().isdisjoint({'src/jeju.js','src/blocks.js','src/outlines.js','src/harbour.js'}),
             'Obsolete geographic data in the public build')
+    if __package__:
+        from .bundle import available, bundle
+    else:
+        from bundle import available, bundle
     media = {name: read(name) for name in sorted(MEDIA)}
+    if available():
+        if __package__:
+            from .pack_clouds import pack_clouds
+            from .pack_models import pack_models
+            from .pack_terrain import pack_terrain
+        else:
+            from pack_clouds import pack_clouds
+            from pack_models import pack_models
+            from pack_terrain import pack_terrain
+        media.update({name: read(name) for name in sorted(POSTERS)})
+        pack_clouds(media)
+        pack_models(media)
+        pack_terrain(media)
+        require(media.keys() == MEDIA | PREVIEWS, 'Unexpected hosted startup assets')
     urls = {name: media_url(name, data) for name, data in media.items()}
     # Pin the complete table in the module graph so there is no mutable
     # manifest request and an asset edit always advances the release.
     marker = b'const urls = null'
     require(js['src/asset.js'].count(marker) == 1, 'Missing asset table marker')
     js['src/asset.js'] = js['src/asset.js'].replace(marker, url_table(urls))
+    launch = bundle(js, json.loads(match[1])['imports'])
     assets = js | {name: read(name) for name in sorted(VERSIONED)}
+    if launch is not None:
+        assets['src/launch.js'] = launch
+        assets['src/briefing.js'] = read('src/briefing.js')
     fingerprint = hashlib.sha256()
     for name, data in sorted(assets.items()):
         fingerprint.update(name.encode()+b'\0'+hashlib.sha256(data).digest())
@@ -159,6 +185,23 @@ def main():
     lazy = {'vendor/jolt.js', 'src/fall.js', 'src/studio.js', 'src/replay.js', 'src/scenarios.js'}
     ordered = sorted(js.keys() - lazy, key=lambda name: (not name.startswith('vendor/'), name))
     hints = ''.join(f'\n<link rel="modulepreload" href="./{name}">' for name in ordered)
+    if launch is not None:
+        early = ['src/briefing.js', 'src/match.js', 'src/controlSettings.js', 'src/i18n.js',
+                 *sorted(name for name in js if name.startswith('src/ko-'))]
+        boot = read('boot.js', Path(__file__).resolve().parent).decode()
+        hints = '<script>' + boot.replace('BRIEFING_MODULES', json.dumps(early)).replace(
+            'FLIGHT_MODULES', json.dumps(ordered)) + '</script>'
+        tag = '<script type="module" src="./src/main.js"></script>'
+        require(index.count(tag) == 1, 'Missing game entry')
+        index = index.replace(tag, '''<script type="module">
+try{await cinderStart()}catch(error){
+  window.cinderBriefing?.detach()
+  window.cinderBriefing?.reveal()
+  document.getElementById('progress').textContent=document.documentElement.lang==='ko'?
+    '불러오지 못했습니다. 새로고침해 주세요.':'Game failed to load. Refresh the page to retry.'
+  console.error(error)
+}
+</script>''')
     index = index[:match.end()]+hints+index[match.end():]
     # A non-visual release marker also lets deployment checks distinguish
     # the updated pages from the initial direct upload of the same assets.

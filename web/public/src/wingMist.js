@@ -53,7 +53,7 @@ function layer(name,material){
 // The wing condensation is a shallow volume bounded by the leading edge,
 // rather than a stack of sheets. Clip each ray against opaque geometry so
 // the tail and raised control surfaces can cut into the passing vapour.
-function shoulders({erosion,offsets},clock,light,strength){
+function shoulders({erosion,offsets},clock,light,strength,airframe){
   const material=new T.MeshBasicNodeMaterial({transparent:true,depthWrite:false,fog:false})
   const profile=uniform(new T.Vector4())
   const vector=uniform(new T.Vector3())
@@ -96,6 +96,18 @@ function shoulders({erosion,offsets},clock,light,strength){
       const filaments=billow.add(wind.g.mul(.27)).add(cap.mul(.3)).sub(s.mul(.24))
         .smoothstep(-.33,.46)
       const rho=cap.mul(soft).mul(filaments).mul(p.x.sign().mul(balance).add(1)).toVar()
+      if(airframe){
+        // Follow the actual upper skin through the chine and wing root. The
+        // analytic plume still controls lift-off and the free wake downstream.
+        const gap=airframe.sample(p).toVar()
+        const lift=gap.sub(cap.mul(.19)).sub(.105).add(wind.g.mul(.19)).add(fine.b.mul(.08))
+        const sheet=lift.div(thickness.mul(.85)).pow2().mul(-1.6).exp()
+        const attached=cap.mul(sheet).mul(filaments).mul(p.x.sign().mul(balance).add(1))
+          .mul(p.y.smoothstep(-.16,.22)).mul(1.42)
+        const weight=s.smoothstep(.18,.64).oneMinus().mul(.8)
+        const corrected=rho.add(attached.sub(rho).mul(weight)).mul(gap.smoothstep(.012,.11))
+        rho.addAssign(corrected.sub(rho).mul(airframe.ready))
+      }
       const crown=height.div(thickness).mul(.24).add(wind.g.mul(.35)).add(.92)
       mass.addAssign(rho)
       illum.addAssign(crown.mul(rho))
@@ -210,10 +222,10 @@ function streams(noise,clock,light){
   return {mesh,advance,clear}
 }
 
-export function wingMist(scene,craft,clouds,sun){
+export function wingMist(scene,craft,clouds,sun,airframe=null){
   const clock=uniform(0),strength=uniform(0),light=uniform(new T.Color())
   const noise=noiseTile()
-  const roots=shoulders(clouds,clock,light,strength)
+  const roots=shoulders(clouds,clock,light,strength,airframe)
   const trails=streams(noise,clock,light)
   const group=new T.Group()
   group.name='Cinder Sky • wing mist'

@@ -33,26 +33,74 @@ function sampleOffsets(){
   return offsets
 }
 
-async function densityField(name,size,depth){
+async function atlasPixels(name,size,depth){
   const atlas=await new T.TextureLoader().loadAsync(asset('./sky/'+name+'.png'))
   const canvas=document.createElement('canvas')
   const w=canvas.width=8*size,h=canvas.height=depth/8*size
-  const ctx=canvas.getContext('2d',{willReadFrequently:true})
-  ctx.drawImage(atlas.image,0,0)
-  atlas.dispose()
-  const src=ctx.getImageData(0,0,w,h).data
+  let src
+  try{
+    if(atlas.image.width!==w||atlas.image.height!==h)throw Error('Unexpected cloud atlas size')
+    const ctx=canvas.getContext('2d',{willReadFrequently:true})
+    ctx.drawImage(atlas.image,0,0)
+    src=ctx.getImageData(0,0,w,h).data
+  }finally{atlas.dispose()}
   const data=new Uint8Array(size*size*depth*4)
   for(let y=0;y<depth;y++)for(let z=0;z<size;z++){
     const start=((size*(y>>3)+z)*w+size*(y&7))*4
     data.set(src.subarray(start,start+size*4),(y*size+z)*size*4)
   }
-  const field=new T.Data3DTexture(data,size,size,depth)
+  return data
+}
+
+// A fine voxel centre lies a quarter step from its coarse parent. Blend
+// alternating byte lanes in parallel with enough headroom for the sum.
+function quarter(a,b){
+  const mask=0x00ff00ff
+  const lo=((a&mask)*3+(b&mask)+0x20002)>>>2
+  const hi=(((a>>>8)&mask)*3+((b>>>8)&mask)+0x20002)>>>2
+  return (lo&mask)|((hi&mask)<<8)
+}
+function expandAxis(src,stride,count,repeat){
+  const out=new Uint32Array(src.length*2),span=stride*count
+  for(let base=0;base<src.length;base+=span){
+    for(let i=base;i<base+span;i+=stride){
+      const left=i>base?i-stride:repeat?base+span-stride:i
+      const right=i+stride<base+span?i+stride:repeat?base:i
+      for(let j=0;j<stride;j++){
+        const pixel=src[i+j]
+        out[i*2+j]=quarter(pixel,src[left+j])
+        out[i*2+j+stride]=quarter(pixel,src[right+j])
+      }
+    }
+  }
+  return out
+}
+async function densityField(name,size,depth,preview){
+  let data
+  if(preview)try{
+    const coarse=await atlasPixels(name+'-preview',size/2,depth/2)
+    const x=expandAxis(new Uint32Array(coarse.buffer),1,size/2,true)
+    const z=expandAxis(x,size,size/2,true)
+    data=new Uint8Array(expandAxis(z,size*size,depth/2,name!=='volume').buffer)
+  }catch{ /* Use the original atlas on a failed or incomplete preview. */ }
+  const field=new T.Data3DTexture(data??await atlasPixels(name,size,depth),size,size,depth)
   field.name='Cumulus • '+name
   field.wrapS=field.wrapT=T.RepeatWrapping
   field.wrapR=name==='volume'?T.ClampToEdgeWrapping:T.RepeatWrapping
   field.minFilter=field.magFilter=T.LinearFilter
   field.needsUpdate=true
-  return field
+  // Keep the same texture and dimensions for the CPU fog sampler and
+  // every shader. A failed refinement leaves the complete preview intact.
+  let pending
+  function refine(){
+    if(!data)return
+    return pending??=atlasPixels(name,size,depth).then(full=>{
+      field.image.data.set(full)
+      field.needsUpdate=true
+      data=null
+    }).catch(()=>{pending=null})
+  }
+  return {field,refine}
 }
 
 // Base (m ASL), density, ambient / direct / haze, vertical compression,
@@ -67,10 +115,16 @@ const weather=[
 ]
 const metresPerUnit=2.65
 
-export async function cumulus(renderer,camera,sun){
-  const [field,erosion]=await Promise.all([
-    densityField('volume',128,64),densityField('erosion',96,96)
+export async function cloudFiles(){
+  const preview=document.documentElement.hasAttribute('data-packed')
+  const [base,noise]=await Promise.all([
+    densityField('volume',128,64,preview),densityField('erosion',96,96,preview)
   ])
+  return {field:base.field,erosion:noise.field,refine:()=>Promise.all([base.refine(),noise.refine()])}
+}
+
+export async function cumulus(renderer,camera,sun,files=cloudFiles()){
+  const {field,erosion,refine}=await files
   const offsets=sampleOffsets()
   const gpu=renderer.backend.isWebGPUBackend
   const steps=gpu?50:32
@@ -344,5 +398,5 @@ export async function cumulus(renderer,camera,sun){
     if(!active)return {fog:0,shade:0}
     return {fog:near.value,shade:Math.min(.55,(1-beam)*strength.value*.55)}
   }
-  return {erosion,offsets,sky,shadow,terrain,illuminate,composite,reflection,move,prepare,toggle(){active=!active;return active}}
+  return {erosion,offsets,sky,shadow,terrain,illuminate,composite,reflection,move,prepare,refine,toggle(){active=!active;return active}}
 }

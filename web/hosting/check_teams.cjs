@@ -122,6 +122,12 @@ async function protocol() {
   await pair.down(0, 'water');
   await pair.down(2, 'ground');
   await pair.result(1, 'ground');
+  // Losing one pilot outside the arena only ends the match for the last survivor.
+  for (const size of [1, 2, 3]) {
+    const match = await fill(size);
+    for (let slot = 1; slot < 2 * size; slot += 2) await match.down(slot, 'boundary');
+    await match.result(0, 'boundary');
+  }
 }
 async function traffic() {
   const game = await fill(3);
@@ -212,7 +218,7 @@ async function main() {
     // Miniflare may hold the underlying TCP connection after sending the
     // WebSocket close frame. Check codes without delaying unrelated rounds.
     for (const [socket, code] of completed) assert.equal(await socket, code);
-    console.log('Public Worker passed 1v1/2v2/3v3, FIFO, isolated matches, team routing, elimination, rate and idle tests.');
+    console.log('Public Worker passed 1v1/2v2/3v3, FIFO, isolated matches, team routing, elimination, boundary, rate and idle tests.');
   } finally {
     for (const client of clients) client.terminate();
     await emulator.dispose();

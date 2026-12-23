@@ -2,11 +2,25 @@
 // opening along the incoming tangent. Both sides of a UV or panel seam
 // evaluate the same displacement and refine the same physical edges.
 import * as T from 'three'
-import {sliceGeometry} from './slice.js'
+import {sliceOpening} from './slice.js'
 import {ownCut,disposeCut} from './rip.js'
 const v=(...xyz)=>new T.Vector3(...xyz)
 const steel=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,
   metalness:.62,roughness:.56,fog:false})
+
+// Both opaque aircraft skins reserve COLOR_0.a = 1. scars.js decodes
+// the nearest contour, keeping previous strikes on overlapping patches.
+export function markCut(paint,i,d,width){
+  if(d<width)paint.setW(i,Math.min(paint.getW(i),.6+.4*d/width))
+}
+
+// Match the rolled rim's position, normal and RGB layout for compilation.
+export function punctureSample(){
+  const g=new T.PlaneGeometry()
+  g.deleteAttribute('uv')
+  g.setAttribute('color',new T.Float32BufferAttribute(12,3))
+  return new T.Mesh(g,steel)
+}
 
 // Opposite bits mark the six half spaces outside the current operation.
 // Reject whole triangles on the same side before subdividing or ray tests.
@@ -69,16 +83,44 @@ function refine(src,hit,reach,width,step){
       triangle(k,m,j);triangle(m,i,j)
     }
   }
+  // Keep distant triangles in the source buffer. Record where each run
+  // belongs relative to the small list of indices near the impact.
+  const runs=[]
+  let kept=0
+  function retain(start,end){
+    if(start===end)return
+    runs.push({start,end,after:indices.length})
+    kept+=end-start
+  }
   const parts=src.groups.length?src.groups:[{start:0,count:ix?.length??count}]
   for(const group of parts){
-    const start=indices.length
-    for(let i=group.start;i<group.start+group.count;i+=3)
-      triangle(ix?ix[i]:i,ix?ix[i+1]:i+1,ix?ix[i+2]:i+2)
-    if(src.groups.length)groups.push({start,count:indices.length-start,materialIndex:group.materialIndex})
+    const start=kept+indices.length,end=group.start+group.count
+    let run=group.start
+    for(let i=group.start;i<end;i+=3){
+      const j=ix?ix[i]:i,k=ix?ix[i+1]:i+1,l=ix?ix[i+2]:i+2
+      if(code[j]&code[k]&code[l])continue
+      retain(run,i)
+      triangle(j,k,l)
+      run=i+3
+    }
+    retain(run,end)
+    if(src.groups.length)groups.push({start,count:kept+indices.length-start,materialIndex:group.materialIndex})
   }
   if(!splits.length)return src
   const g=new T.BufferGeometry()
-  g.setIndex(indices)
+  // The final midpoint is referenced, so the maximum index is known.
+  // Three reserves 65535 for primitive restart.
+  const Index=count+splits.length>65535?T.Uint32BufferAttribute:T.Uint16BufferAttribute
+  const index=new Index(kept+indices.length,1)
+  let readAt=0,writeAt=0
+  for(const {start,end,after} of runs){
+    while(readAt<after)index.array[writeAt++]=indices[readAt++]
+    if(ix)index.array.set(ix.subarray(start,end),writeAt)
+    else for(let i=start;i<end;i++)index.array[writeAt+i-start]=i
+    writeAt+=end-start
+  }
+  while(readAt<indices.length)index.array[writeAt++]=indices[readAt++]
+  g.setIndex(index)
   g.groups=groups
   const mapping=new Int32Array(count+splits.length).fill(-1)
   if(src.userData.sourceIndex)mapping.set(src.userData.sourceIndex)
@@ -126,11 +168,12 @@ function behind(meshes,hit,n,limit){
   return depth
 }
 
-function fold(g,displace){
+function fold(g,displace,hit,limitSq){
   const {position,normal}=g.attributes
   const p=v(),n=v()
   for(let i=0;i<position.count;i++){
     p.fromBufferAttribute(position,i)
+    if(p.distanceToSquared(hit)>limitSq)continue
     if(normal)n.fromBufferAttribute(normal,i)
     if(!displace(p,normal?n:null))continue
     position.setXYZ(i,p.x,p.y,p.z)
@@ -138,8 +181,6 @@ function fold(g,displace){
   }
   position.needsUpdate=true
   if(normal)normal.needsUpdate=true
-  g.computeBoundingBox()
-  g.computeBoundingSphere()
 }
 
 // Roll the sheared edge inward. Leave the centre open so that later
@@ -185,7 +226,7 @@ function rolled(edges,displace,hit,n,u,w,hole,thickness){
   return mesh
 }
 
-export function puncture(meshes,hit,{depth,radius,hole,incidence}){
+export function puncture(meshes,hit,{depth,radius,hole,incidence},{deferBounds=false}={}){
   const rims=[]
   let edges=0
   if(!(radius>0))return {rims,edges}
@@ -197,7 +238,10 @@ export function puncture(meshes,hit,{depth,radius,hole,incidence}){
   const graze=1-T.MathUtils.clamp(incidence,0,1)
   const stretch=1+graze*1.57
   const along=radius*(1+.63*graze)
-  const reach=Math.max(along,hole*stretch*1.75)
+  // The sampled opening extends at most (sqrt(2) + .27) hole lengths
+  // along the stretched axis. Use a slightly larger sphere for rejection.
+  const opening=hole*stretch*1.75
+  const reach=Math.max(along,opening)
   const near=meshes.filter(m=>{
     const g=m.geometry
     if(!g.boundingBox)g.computeBoundingBox()
@@ -211,6 +255,7 @@ export function puncture(meshes,hit,{depth,radius,hole,incidence}){
   const r=v(),grad=v(),phase=hit.x*17+hit.y*21-hit.z*7
   function field(x,y,z){
     r.set(x-hit.x,y-hit.y,z-hit.z)
+    if(r.lengthSq()>opening*opening)return hole
     const a=r.dot(u)/stretch-hole*.27*graze,b=r.dot(w),c=r.dot(n)
     const q=a*a+b*b+(c*hole/wall)**2
     if(q>hole*hole*2)return hole
@@ -242,7 +287,16 @@ export function puncture(meshes,hit,{depth,radius,hole,incidence}){
     const refined=refine(src,hit,reach,hole*stretch*1.45,Math.max(.012,hole*.32,radius*.031))
     let next=refined
     if(hole>0){
-      const cut=sliceGeometry(refined,field)
+      // Encode the signed contour on the local copy BEFORE clipping. The
+      // slicer's own interpolation puts zero at the lip even across UV seams.
+      const paint=refined.attributes.color
+      const coat=paint?.itemSize===4&&mesh.material.name.startsWith('Skin.')
+      const cut=sliceOpening(refined,coat?(x,y,z,i)=>{
+        const d=field(x,y,z)
+        markCut(paint,i,d,hole)
+        return d
+      }:field)
+      if(coat&&cut.positive===src)paint.needsUpdate=true
       next=cut.positive
       if(!next){
         next=new T.BufferGeometry()
@@ -261,7 +315,14 @@ export function puncture(meshes,hit,{depth,radius,hole,incidence}){
       disposeCut(mesh)
       mesh.geometry=ownCut(next)
     }
-    fold(next,displace)
+    // The long axis encloses the entire dent. Avoid reading normals
+    // and projecting most of a large panel into the dent's local frame.
+    fold(next,displace,hit,along*along+1e-9)
+    // Air damage refreshes both bounds after any further bending or separation.
+    if(!deferBounds){
+      next.computeBoundingBox()
+      next.computeBoundingSphere()
+    }
   }
   return {rims,edges}
 }

@@ -16,13 +16,19 @@ import {createHUD} from './hud.js'
 import {createRehearsal} from './rehearsal.js'
 import {createMatch,showMatch} from './match.js'
 import {createLobby} from './lobby.js'
+import {createRoomPanel} from './roomPanel.js'
+import {createControlSettings,supportsTouch} from './controlSettings.js'
+import {createTiltControls} from './tiltControls.js'
+import {createGamepad,padGestures} from './gamepad.js'
+import {padMenu} from './padMenu.js'
 import {takeHit,repairFlight} from './integrity.js'
 import {flightTaps,beginManeuver} from './maneuvers.js'
 
 const $=id=>document.getElementById(id)
-for(const button of $('views').children)button.dataset.gallery=button.textContent
-const translateUI=bindText(document.documentElement)
-translateUI()
+const early=window.cinderBriefing
+if(!early)for(const button of $('views').children)button.dataset.gallery=button.textContent
+const translateUI=early?.translateUI??bindText(document.documentElement)
+if(!early)translateUI()
 const query=new URLSearchParams(location.search)
 const review=location.protocol!=='file:'&&(query.has('studio')||query.has('replay')||query.has('qaFrame')||query.has('pass'))
 const recordCues=query.has('recordCues')
@@ -53,7 +59,11 @@ const views=[...$('views').children].map(button=>({
 const viewIds=views.map(v=>v.id)
 let app,camera,skyButtons=[],messageTimer
 let phase='',round=null,after=0,matchView=0
-let lobby=null,quitUntil=0
+let lobby=null,quitUntil=0,roomPanel
+const touchKeys=new Map(),keyboard=new Set(),flightInputs={keyboard}
+const gestures=padGestures()
+const stagePointers=new Map()
+let pad,settings,tilt,cleanTimer
 const effects=new Map()
 const volumes={unfold:.22,boom:.68,impact:.66,splash:.56,ground:.40}
 const pulseAudio=createBurstAudio()
@@ -65,6 +75,8 @@ const calls={lock:'lock',painted:'painted',hostileLaunch:'inbound',stall:'stall'
 function gameLanguage(next){
   setLanguage(next)
   translateUI()
+  settings?.refresh()
+  tilt?.refresh()
   $('language').textContent=language.toUpperCase()
   $('textLanguage').value=language
   updateAudioLabel()
@@ -95,7 +107,7 @@ function playAccent(name,side,gap,info){
   if(calls[name])radio.say(calls[name])
   if(name==='hit'||name==='breakup'||name==='decoy'){
     if(name==='hit')radio.say(info?.own?'damage':'hit')
-    if(name==='breakup'&&!info?.own&&['gun','missile'].includes(info?.weapon))radio.say('kill')
+    if(name==='breakup'&&!info?.own&&!info?.ally&&['gun','missile'].includes(info?.weapon))radio.say('kill')
     return impacts.play(name,side,gap,camera.state.view===4,info)
   }
   if(['hostileLaunch','hostileGun','graze'].includes(name))
@@ -188,8 +200,8 @@ function syncBay(){
   const selector=$('kind')
   selector.disabled=busy||$('switch').disabled
   selector.querySelector('span').textContent=hud.kind==='short'?t('Short'):t('Medium')
-  selector.title=hud.kind==='short'?t('Switch to medium range (Q)'):t('Switch to short range (Q)')
   selector.dataset.kind=hud.kind
+  settings?.badges(camera.state.flight)
   const toggle=$('inspect')
   toggle.hidden=camera.state.flight||camera.state.view===4
   toggle.disabled=busy||$('switch').disabled
@@ -302,6 +314,12 @@ function mark(node,on){
 function menu(show){
   document.body.classList.toggle('controls',show)
   $('hudMenu').setAttribute('aria-expanded',String(show))
+  // A Ready request can change the match phase behind the room dialog.
+  // Keep its D-pad focus visible while the server confirms the selection.
+  if(!show&&!$('rooms').open&&document.body.classList.contains('padNav')){
+    document.body.classList.remove('padNav')
+    stage.focus({preventScroll:true})
+  }
 }
 function update(){
   const {view,flight}=camera.state
@@ -380,6 +398,7 @@ function flight(){
   if(phase==='live'&&lobby)return pauseMatch()
   if(phase)return leaveMatch()
   const inside=camera.state.view===4
+  resetDevices()
   practice.toggle(false)
   resetBay()
   menu(false)
@@ -396,19 +415,21 @@ function refreshMatch(){
   showMatch(phase,planes[app.plane][0],planes[1-app.plane][0],round,lobby)
 }
 function matchScreen(next){
+  if($('guide').open&&$('guide').classList.contains('padOnly'))$('guide').close()
   const start=next==='live'&&phase!=='paused'
   phase=next
   quitUntil=0
   menu(false)
   document.body.classList.remove('clean')
   keys.clear()
+  resetDevices()
   taps.reset()
   stopFire()
   note('')
   refreshMatch()
   if(next!=='aftermath')syncAudio()
   if(start)radio?.say('engage')
-  if(next==='aftermath'&&round?.result)radio?.say(round.result.won?'win':'loss')
+  if(next==='aftermath'&&round?.result&&!round.result.finalPair)radio?.say(round.result.won?'win':'loss')
   stage.focus({preventScroll:true})
 }
 function leaveMatch(){
@@ -431,9 +452,19 @@ function briefing(online=false,size=0){
   camera.zoom(.65)
   if(online)lobby=createLobby({
     size,
+    onRoom(snapshot){
+      // A finished room is immediately available for rematches. Keep the
+      // result on screen until this pilot chooses to return to the room.
+      if(round?.result||phase==='loading')return
+      roomPanel.show(snapshot)
+      const me=snapshot.players.find(p=>p.slot===snapshot.slot)
+      roomPanel.busy(lobby.room.changing||me.ready!==lobby.room.readyRequested)
+    },
+    onNotice(message){roomPanel.notice(message)},
     screen(next){
       if(next==='countdown'&&$('guide').open)guide()
       if(size&&next==='countdown'){
+        if(lobby.custom)roomPanel.hide()
         try{practice.deployTeam()}catch(error){
           console.error(error)
           lobby.end('Could not prepare the squadron. Reconnect to try again.')
@@ -450,7 +481,7 @@ function briefing(online=false,size=0){
         app.bay.cancel()
         flightSound?.()
         matchView=camera.state.view
-        if(event.cause==='quit'||phase!=='live')matchScreen('eliminated')
+        if(event.cause==='quit'||event.cause==='boundary'||phase!=='live')matchScreen('eliminated')
         else{
           if(camera.state.view!==0)view(0)
           after=0
@@ -458,18 +489,25 @@ function briefing(online=false,size=0){
         }
       }else if(phase==='eliminated'||phase==='countdown')refreshMatch()
       else if(phase==='live'){
-        const ally=event.slot%2===room.slot%2
-        const name=(event.slot%2?'RED ':'BLUE ')+(1+Math.floor(event.slot/2))
-        const left=event.cause==='quit'
+        const survival=room.mode==='survival'
+        const ally=!survival&&event.slot%2===room.slot%2
+        const name=survival?'P'+(event.slot+1):(event.slot%2?'RED ':'BLUE ')+(1+Math.floor(event.slot/2))
+        const left=event.cause==='quit'||event.cause==='boundary'
         note(t(ally?(left?'Ally {name} left':'Ally {name} down'):(left?'Enemy {name} left':'Enemy {name} down'),{name}))
       }
     },
-    onResult({won,cause}){
-      round.confirm(won,cause,camera.state)
+    onResult(event){
+      round.confirm(event.won,event.cause,camera.state,event)
       if(phase==='eliminated')return matchScreen('result')
       if(phase==='countdown')matchScreen('live')
     },
     onEnd(){
+      if(lobby.custom&&$('rooms').open){
+        const message=lobby.error
+        briefing(true,1)
+        roomPanel.error(message)
+        return
+      }
       // A peer may leave immediately after a win, before our replay ends.
       if(round?.result)return refreshMatch()
       round=null
@@ -482,7 +520,62 @@ function briefing(online=false,size=0){
     }
   })
   matchScreen('ready')
-  practice.prepare()
+  if(!early||online||load.hidden)practice.prepare()
+}
+function enterRoom(custom){
+  briefing(true,1)
+  roomPanel.pending()
+  lobby.enter(custom,planes[app.plane][2])
+}
+function openInvitation(jet,sky){
+  const fragment=new URLSearchParams(location.hash.slice(1))
+  const join=fragment.get('join'),room=fragment.get('room')
+  if(join===null&&room===null)return false
+  // Reusing a tab can change just the fragment. Never drop a current
+  // connection or interrupt a flight in response to that navigation.
+  const busy=lobby?.room||camera.state.flight||$('switch').disabled||
+    (phase&&phase!=='ready'&&phase!=='ended')
+  if(!busy&&room===null&&(jet!==app.plane||sky!==app.sky)){
+    // A hangar change left this tab out of sync with the duel invitation.
+    // Boot the linked jet and sky together before taking the guest seat.
+    location.reload()
+    return true
+  }
+  history.replaceState(history.state,'',location.pathname+location.search)
+  if(busy){
+    const message=t('Return to the hangar and reopen the invitation.')
+    if($('rooms').open)roomPanel.notice(message)
+    else note(message)
+    return true
+  }
+  if($('rooms').open)roomPanel.hide()
+  if(room!==null)enterRoom({id:room})
+  else{
+    briefing(true)
+    lobby.connect(planes[app.plane][2],app.sky,join)
+  }
+  return true
+}
+function returnToRoom(){
+  round=null
+  practice.toggle(false)
+  hud.reset()
+  resetBay()
+  camera.travel(false)
+  view(0)
+  matchScreen('ready')
+  if(lobby.snapshot)roomPanel.show(lobby.snapshot)
+  else roomPanel.pending()
+}
+function roomReady(ready){
+  if(!lobby?.custom||!lobby.room||phase==='loading'||$('switch').disabled)return
+  if(!ready){
+    if(!lobby.room.ready(false))return
+    roomPanel.busy(true)
+    return
+  }
+  roomPanel.busy(true)
+  engage()
 }
 async function copyInvite(){
   const link=$('inviteLink')
@@ -501,6 +594,10 @@ function commit(){
   if(phase==='paused')return pauseMatch()
   if(lobby){
     if(lobby.error)return briefing(true,lobby.size)
+    if(lobby.custom){
+      if(phase==='result')returnToRoom()
+      return
+    }
     if(lobby.size){
       if(phase==='ready'||phase==='result')return engage()
       return
@@ -514,9 +611,19 @@ function commit(){
 async function engage(){
   if(!phase||phase==='loading'||$('switch').disabled)return
   if(phase==='live'||phase==='paused')matchView=camera.state.view
-  if(lobby?.size)lobby.prepare(planes[app.plane][2])
+  if(lobby?.size&&!lobby.custom)lobby.prepare(planes[app.plane][2])
   const attempt=round=createMatch(lobby?.room)
+  const current=()=>round===attempt
   matchScreen('loading')
+  if(lobby?.custom&&lobby.room.jet!==planes[app.plane][2]){
+    try{
+      await app.aircraft(lobby.room.jet==='su57'?1:0,current)
+    }catch{
+      if(round===attempt)lobby.end('Could not load the aircraft. Try again.')
+      return
+    }
+    if(round!==attempt)return
+  }
   resetBay()
   restart.hidden=true
   if(hud.kind!=='medium')hud.switchKind()
@@ -531,7 +638,7 @@ async function engage(){
   // Wait for the two possible airframes and the common lighting preset
   // before taking a slot. A slow download cannot delay the other pilots.
   if(lobby?.size){
-    try{await app.weather(2)}catch{
+    try{await app.weather(2,current)}catch{
       if(round===attempt)lobby.end('Could not load the environment. Reconnect to try again.')
       return
     }
@@ -548,6 +655,11 @@ async function engage(){
     return
   }
   if(lobby){
+    if(lobby.custom){
+      matchScreen('queue')
+      if(!lobby.room.ready())lobby.end('Ready signal failed. Please reconnect.')
+      return
+    }
     if(lobby.size)return lobby.connect(planes[app.plane][2],app.sky)
     if(!lobby.room.ready())return lobby.end('Ready signal failed. Please reconnect.')
     return matchScreen('armed')
@@ -555,30 +667,36 @@ async function engage(){
   matchScreen('live')
   syncBay()
 }
-function pauseMatch(){
+function pauseMatch(fromPad=false){
   if(lobby){
     if(phase!=='live'||round.result)return
     if(performance.now()<quitUntil)return round.finish(false,'quit',camera.state)
     quitUntil=performance.now()+2000
     menu(false)
     document.body.classList.remove('clean')
-    return note(t('Press Esc or Surrender again within two seconds to confirm.'))
+    const message=t(fromPad?'Press Start again within two seconds to surrender.':
+      'Press Esc or Surrender again within two seconds to confirm.')
+    return note(fromPad&&document.body.dataset.padLayout==='switch'?message.replace('Start','+'):message)
   }
   if(phase==='live')matchScreen('paused')
   else if(phase==='paused')matchScreen('live')
 }
 function clean(){menu(false);document.body.classList.toggle('clean')}
-function lakePass(){
-  if(!camera.state.flight)flight()
+function restartFreeFlight(){
+  resetDevices()
   resetBay()
   hud.reset()
-  menu(false)
   camera.travel(true)
+  document.body.dataset.boom='0'
+  document.body.dataset.sonic='false'
+}
+function lakePass(){
+  if(!camera.state.flight)flight()
+  menu(false)
+  restartFreeFlight()
   Object.assign(camera.state,{east:0,south:0,altitude:82,heading:0})
   camera.adjust(0,-7)
   camera.zoom(.965)
-  document.body.dataset.boom='0'
-  document.body.dataset.sonic='false'
   update()
   note(t('Low pass over the lake · Press N to restart'))
 }
@@ -602,10 +720,29 @@ function capture(){
     setTimeout(()=>URL.revokeObjectURL(link.href),4000)
   })
 }
-function guide(){
-  if($('guide').open)$('guide').close()
-  else if(lobby&&['armed','countdown','live','aftermath'].includes(phase))note(t('Online combat cannot be paused.'))
-  else{keys.clear();taps.reset();stopFire();$('guide').showModal();syncAudio()}
+let priorPadSettings=false
+function guide(padOnly=false){
+  const dialog=$('guide')
+  if(dialog.open){pad?.reset();dialog.close();return}
+  if(lobby&&['armed','countdown','live','aftermath'].includes(phase)&&!(padOnly&&phase==='live')){
+    return note(t('Online combat cannot be paused.'))
+  }
+  keys.clear();taps.reset();resetDevices();stopFire()
+  // A live online flight continues while the pilot adjusts the sliders.
+  // Reserve the controller for the dialog until it closes.
+  flightInputs.pad=flightInputs.tilt=null
+  if(padOnly){
+    priorPadSettings=$('padSettings').open
+    dialog.classList.add('padOnly')
+    dialog.setAttribute('aria-labelledby','padTitle')
+    $('padSettings').open=true
+  }
+  dialog.showModal()
+  if(padOnly){
+    dialog.scrollTop=0
+    $('close').focus({preventScroll:true})
+  }
+  syncAudio()
 }
 function full(){
   if(document.fullscreenElement)document.exitFullscreen()
@@ -627,6 +764,37 @@ function release(code,now=performance.now()){
   if(m?.key===code&&!m.loop)m.hold=-1
   if(keys.delete(code))taps.release(code,now)
 }
+function specialMove(move,source,down){
+  if(!down){
+    if(flightInputs.pull===source){
+      flightInputs.pull=null
+      release(source)
+    }
+    return
+  }
+  if(!camera.state.flight||camera.state.integrity?.down||$('switch').disabled||
+    (phase&&phase!=='live')||$('guide').open||document.hidden)return
+  const reason=beginManeuver(camera.state,move,app.ground)
+  if(!reason&&move==='cobra'&&camera.state.maneuver){
+    camera.state.maneuver.key=source
+    flightInputs.pull=source
+  }
+  note(reason??'')
+}
+function resetDevices(){
+  pad?.reset()
+  tilt?.reset()
+  // A hold begun on the countdown must not hide the new flight's HUD.
+  clearTimeout(cleanTimer)
+  for(const id of stagePointers.keys())if(stage.hasPointerCapture(id))stage.releasePointerCapture(id)
+  stagePointers.clear()
+  touchKeys.clear()
+  keyboard.clear()
+  if(flightInputs.pull)specialMove('cobra',flightInputs.pull,false)
+  // A fresh pull after a pause cannot complete a previous double tap.
+  const key=camera.state.maneuver?.key
+  if(key)release(key)
+}
 function replayInput(key,down,now){
   if(!down){
     release(key,now)
@@ -640,6 +808,14 @@ function replayInput(key,down,now){
   if(key==='KeyZ')practice.play()
 }
 function controls(){
+  window.addEventListener('pointerdown',()=>document.body.classList.remove('padNav'),true)
+  roomPanel=createRoomPanel({
+    create:settings=>enterRoom({settings}),
+    join:id=>enterRoom({id}),
+    select:(jet,team)=>{if(lobby?.room?.select(jet,team))roomPanel.busy(true)},
+    ready:roomReady,
+    leave:()=>{if(lobby?.custom)briefing(true,1)}
+  })
   const selector=$('language')
   selector.textContent=language.toUpperCase()
   selector.onclick=()=>gameLanguage(language==='en'?'ko':'en')
@@ -684,10 +860,10 @@ function controls(){
     if(on&&![0,2,4].includes(camera.state.view))view(0)
     practice.toggle(on,false,false,false)
     if(on)radio.say('practice')
-    note(on?t('Lock-on practice · Q changes missile range'):t('Free Flight'))
+    note(on?t('Lock-on practice · Q changes missile range').replace('Q',$('kind').querySelector('kbd').textContent):t('Free Flight'))
   }
   $('flare').onclick=()=>{if(camera.state.flight&&!$('switch').disabled)practice.play()}
-  for(const [id,fn] of Object.entries({kind:changeKind,launch:trigger,inspect,audio:toggleAudio,switch:()=>changePlane().catch(fail),fly:flight,exit:flight,expand:full,help:guide,close:guide,shot:capture})){
+  for(const [id,fn] of Object.entries({kind:changeKind,launch:trigger,inspect,audio:toggleAudio,switch:()=>changePlane().catch(fail),fly:flight,exit:flight,expand:full,help:()=>guide(),padHelp:()=>guide(true),close:()=>guide(),shot:capture})){
     $(id).onclick=fn
   }
   if(!document.fullscreenEnabled)$('expand').hidden=true
@@ -708,38 +884,60 @@ function controls(){
     $('skyChoices').appendChild(b)
     return b
   })
-  const pointers=new Map()
-  let timer
   function length(){
-    const [a,b]=pointers.values()
+    const [a,b]=stagePointers.values()
     return Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)
   }
   stage.onpointerdown=e=>{
     if(camera.state.flight)menu(false)
     stage.setPointerCapture(e.pointerId)
-    pointers.set(e.pointerId,e)
-    clearTimeout(timer)
-    if(pointers.size===1)timer=setTimeout(clean,770)
+    stagePointers.set(e.pointerId,e)
+    clearTimeout(cleanTimer)
+    if(stagePointers.size===1)cleanTimer=setTimeout(clean,770)
   }
   stage.onpointermove=e=>{
-    const old=pointers.get(e.pointerId)
+    const old=stagePointers.get(e.pointerId)
     if(!old)return
-    clearTimeout(timer)
-    const prev=pointers.size===2?length():0
-    pointers.set(e.pointerId,e)
+    clearTimeout(cleanTimer)
+    const prev=stagePointers.size===2?length():0
+    stagePointers.set(e.pointerId,e)
     if(prev>0)camera.zoom(length()/prev)
-    else if(pointers.size===1)camera.adjust(e.clientX-old.clientX,e.clientY-old.clientY)
+    else if(stagePointers.size===1)camera.adjust(e.clientX-old.clientX,e.clientY-old.clientY)
   }
-  stage.onlostpointercapture=stage.onpointerup=stage.onpointercancel=e=>{clearTimeout(timer);pointers.delete(e.pointerId)}
+  stage.onlostpointercapture=stage.onpointerup=stage.onpointercancel=e=>{
+    if(stagePointers.delete(e.pointerId))clearTimeout(cleanTimer)
+  }
   stage.ondblclick=()=>view(camera.state.view)
   stage.onwheel=e=>{
     e.preventDefault();camera.zoom(Math.exp(-e.deltaY*(e.ctrlKey?.012:.0016)))
   }
-  for(const b of document.querySelectorAll('[data-key]')){
+  // Pointer capture allows several independent holds, including a finger
+  // sliding off a button. One finger cannot release a keyboard command.
+  const touching=code=>{
+    for(const key of touchKeys.values())if(key===code)return true
+    return false
+  }
+  for(const b of document.querySelectorAll('[data-key],[data-stunt]')){
+    const {key,stunt}=b.dataset
     b.oncontextmenu=e=>e.preventDefault()
-    b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);press(b.dataset.key)}
-    b.onpointerup=b.onlostpointercapture=()=>release(b.dataset.key)
-    b.onpointercancel=()=>{release(b.dataset.key);taps.reset()}
+    b.onpointerdown=e=>{
+      if(e.button!==0||phase&&phase!=='live')return
+      b.setPointerCapture(e.pointerId)
+      if(stunt)return specialMove(stunt,'touch'+e.pointerId,true)
+      touchKeys.set(e.pointerId,key)
+      press(key)
+    }
+    b.onpointerup=b.onlostpointercapture=b.onpointercancel=e=>{
+      if(stunt)return specialMove(stunt,'touch'+e.pointerId,false)
+      if(!touchKeys.delete(e.pointerId))return
+      if(!keyboard.has(key)&&!touching(key))release(key)
+      if(e.type==='pointercancel')taps.reset()
+    }
+    if(stunt)b.onclick=e=>{
+      if(e.detail)return
+      specialMove(stunt,'activate',true)
+      specialMove(stunt,'activate',false)
+    }
   }
   const gun=$('gun')
   function fire(id){
@@ -747,6 +945,83 @@ function controls(){
     if(camera.state.burst?.remaining===0)return emptyGun()
     burst.press(id)
   }
+  settings=createControlSettings(()=>pad.reset())
+  if(supportsTouch()){
+    document.body.classList.add('touchPilot')
+    tilt=createTiltControls(note)
+    flightInputs.tilt=tilt.axes
+  }
+  function syncPad(){
+    settings.badges(camera.state.flight)
+    if(phase)refreshMatch()
+  }
+  pad=createGamepad({
+    connection(state){settings.connection(state);syncPad()},
+    layoutChanged(layout){settings.layoutChanged(layout);syncPad()},
+    onReset(){
+    burst.cancel('pad')
+    gestures.reset()
+    specialMove('cobra','pad',false)
+  },action(button,down){
+    if(!down){
+      if(button===4)burst.release('pad')
+      if(button===3)specialMove('cobra','pad',false)
+      return
+    }
+    if(button===10&&!$('rooms').open)return guide(true)
+    if(settings.testing)return
+    if($('guide').open)return padMenu(button,$('guide'),guide,guide)
+    if($('rooms').open){
+      padMenu(button,$('rooms'),()=>{
+        if(!$('roomLobby').hidden)$('roomReady').click()
+        else if(!$('roomBrowser').hidden)$('roomCreate').click()
+      },()=>$('roomClose').click())
+      // Confirming a field (for example a suggested name) cannot also
+      // submit the form through Start in the same controller sample.
+      if(button===0||!$('rooms').open)pad.reset()
+      return
+    }
+    if(phase&&phase!=='live'){
+      if(phase==='aftermath'||phase==='countdown')return
+      if(button===3&&phase==='ready')return $('swapJet').click()
+      padMenu(button,document.body,()=>$('commit').click(),()=>phase==='paused'?pauseMatch():leaveMatch(),$('commit'))
+      if($('rooms').open)pad.reset()
+      return
+    }
+    if(!camera.state.flight){
+      if(button===3)return $('switch').click()
+      if(button===8)return nextView()
+      // Keep the A shortcut until a D-pad selection is visible. A prior
+      // mouse click may have left a toolbar button focused.
+      if(button===0&&!document.body.classList.contains('padNav'))return briefing()
+      return padMenu(button,document.body,briefing,briefing)
+    }
+    if(button===9)return phase?pauseMatch(true):flight()
+    if(button>=12){
+      document.body.classList.remove('clean')
+      return padMenu(button,document.body,()=>{},()=>{},restart.hidden?$('hudMenu'):restart)
+    }
+    const selecting=document.body.classList.contains('padNav')&&
+      document.activeElement?.matches('#toolbar button,#flying button,#restart')&&
+      document.activeElement.getClientRects().length>0
+    if(button===0){
+      const retry=()=>{if(!phase&&!restart.hidden)restart.click()}
+      if(selecting)return padMenu(button,document.body,retry,()=>{})
+      return retry()
+    }
+    if(button===1&&(selecting||document.body.classList.contains('controls')))return menu(false)
+    if(camera.state.integrity?.down||$('switch').disabled)return
+    switch(button){
+      case 1:changeKind();break
+      case 2:practice.play();break
+      case 4:fire('pad');break
+      case 5:trigger();break
+      case 8:nextView();break
+      case 11:if(lobby?.size>1)practice.cycleTarget();break
+    }
+  }})
+  flightInputs.pad=pad.axes
+  window.addEventListener('gamepaddisconnected',event=>pad.disconnect(event.gamepad.index))
   gun.oncontextmenu=e=>e.preventDefault()
   gun.onpointerdown=e=>{
     if(e.button!==0)return
@@ -754,7 +1029,8 @@ function controls(){
     gun.setPointerCapture(e.pointerId)
     fire(e.pointerId)
   }
-  gun.onpointerup=gun.onlostpointercapture=gun.onpointercancel=e=>burst.release(e.pointerId)
+  gun.onpointerup=gun.onlostpointercapture=e=>burst.release(e.pointerId)
+  gun.onpointercancel=e=>burst.cancel(e.pointerId)
   gun.onclick=e=>{if(!e.detail){fire('activate');burst.release('activate')}}
   const actions={KeyG:()=>$('switch').click(),KeyV:nextView,KeyI:()=>view(4),
     KeyY:()=>{if(!app.detail)$('practice').click()},KeyZ:()=>$('flare').click(),
@@ -770,12 +1046,8 @@ function controls(){
       if(!camera.state.flight)return
       previewOnce=false
       const view=camera.state.view
-      resetBay()
-      hud.reset()
-      camera.travel(true)
+      restartFreeFlight()
       camera.home(view)
-      document.body.dataset.boom='0'
-      document.body.dataset.sonic='false'
       update()
       note(t('Mountain Lake · Starting point'))
     },
@@ -792,7 +1064,7 @@ function controls(){
     if(!gun||![0,2,4].includes(camera.state.view))view(0)
     practice.toggle(true,!gun,evade,gun)
     radio.say('practice')
-    note(gun?t('Gunnery · Place the sight on the target and hold X'):evade?t('Defense · Accelerate at ENEMY LOCK. Roll or pull a Cobra at BREAK.'):t('Defense · Turn at INCOMING to evade cannon fire'))
+    note(gun?t('Gunnery · Place the sight on the target and hold X').replace('X',settings.gun):evade?t('Defense · Accelerate at ENEMY LOCK. Roll or pull a Cobra at BREAK.'):t('Defense · Turn at INCOMING to evade cannon fire'))
   }
   $('defend').hidden=!!app.detail
   $('defend').onclick=()=>startDrill('evade')
@@ -801,7 +1073,7 @@ function controls(){
   $('aimPractice').hidden=!!app.detail
   $('aimPractice').onclick=()=>startDrill('aim')
   window.addEventListener('keydown',e=>{
-    if(e.altKey||e.metaKey||e.ctrlKey||$('guide').open)return
+    if(e.altKey||e.metaKey||e.ctrlKey||$('guide').open||$('rooms').open)return
     if(e.code==='Digit9'&&!phase){if(!e.repeat)briefing();return}
     if(phase){
       const code=e.code
@@ -852,22 +1124,58 @@ function controls(){
       if(audible)music.onchange()
       return
     }
+    keyboard.add(e.code)
+    if(e.code.startsWith('Arrow')&&(keyboard.has('ShiftLeft')||keyboard.has('ShiftRight'))){
+      taps.reset()
+      keys.add(e.code)
+      return
+    }
     press(e.code)
     if(/^Digit[1-6]$/.test(e.code))skyButtons[Number(e.key)-1]?.click()
     else actions[e.code]?.()
   })
   window.addEventListener('keyup',e=>{
-    release(e.code)
+    keyboard.delete(e.code)
+    if((e.code==='ShiftLeft'||e.code==='ShiftRight')&&!keyboard.has('ShiftLeft')&&!keyboard.has('ShiftRight')){
+      // Releasing Shift first should not turn a held look into a bank.
+      for(const code of keyboard)if(code.startsWith('Arrow')){
+        keyboard.delete(code)
+        if(!touching(code))release(code)
+      }
+    }
+    if(!touching(e.code))release(e.code)
     if(e.code==='KeyX')burst.release('KeyX')
   })
-  const cancel=()=>{keys.clear();taps.reset();stopFire()}
+  const cancel=()=>{keys.clear();taps.reset();resetDevices();stopFire()}
   window.addEventListener('blur',cancel)
   window.addEventListener('pagehide',()=>{
     cancel()
     if(lobby?.room)lobby.end('Leaving the page ended the connection.')
   })
-  $('guide').addEventListener('close',()=>{radio.stopPreview();syncAudio()})
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){cancel();radio.stop()};syncAudio()})
+  $('guide').addEventListener('close',()=>{
+    settings.testButtons(false)
+    if($('guide').classList.contains('padOnly')){
+      $('guide').classList.remove('padOnly')
+      $('guide').removeAttribute('aria-labelledby')
+      $('padSettings').open=priorPadSettings
+    }
+    if(!document.activeElement?.matches('button:enabled'))document.body.classList.remove('padNav')
+    resetDevices();radio.stopPreview();syncAudio()
+    flightInputs.pad=pad.axes
+    flightInputs.tilt=tilt?.axes
+  })
+  let hiddenSince=document.hidden?performance.now():null
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden){
+      hiddenSince??=performance.now()
+      cancel()
+      radio.stop()
+    }else if(hiddenSince!==null){
+      if(lobby&&phase==='live')practice.resumeOnline((performance.now()-hiddenSince)/1000)
+      hiddenSince=null
+    }
+    syncAudio()
+  })
 }
 let vapour=()=>{}
 const prepared=new Set()
@@ -896,20 +1204,21 @@ async function prepareEffects(starting=false){
 async function launch(){
   if(review&&!query.has('qaFrame'))return (await import('./studio.js')).openStudio(query)
   const sky=Math.max(0,Math.min(climates.length-1,Number(query.get('sky')??2)|0))
-  const jet=query.get('jet')==='su57'?1:0
+  const jet=early?.jet??(query.get('jet')==='su57'?1:0)
   const status=text=>{progress.textContent=text}
   status(t('Loading aircraft and clouds…'))
-  app=await createScene(stage,{sky,jet,progress:status})
+  app=await createScene(stage,{sky,jet,progress:status,duel:!!early})
   status(t('Preparing lighting and materials…'))
   await Promise.all([app.weather(sky),app.aircraft(jet)])
-  camera=rig(app)
+  while(early&&early.jet!==app.plane)await app.aircraft(early.jet)
+  camera=rig(app,flightInputs)
   if(review){
     const studio=await import('./studio.js')
     replay=studio.frameReplay(query)
     app.replayRandom=replay.stream
     document.body.classList.add('proof')
   }
-  practice=createRehearsal(app,query,{practice:$('practice'),flare:$('flare'),hud:$('hud'),pilot:camera.state},playAccent,note)
+  practice=createRehearsal(app,query,{practice:$('practice'),flare:$('flare'),hud:$('hud'),pilot:camera.state},playAccent,note,!!early)
   burst=createBurst(app,(inside,left)=>{
     replay?.sound('gun')
     if(audible&&!document.hidden&&!$('guide').open)pulseAudio.shot(inside,app.plane)
@@ -917,21 +1226,22 @@ async function launch(){
   },()=>baySound('cover',1.4))
   app.bay.onCue(baySound)
   vapour=createVapour(app.scene,app.camera,app.terrainDepth)
-  await prepareEffects(true)
+  if(!early)await prepareEffects(true)
+  early?.detach()
   if(!replay)controls()
   const requested=Number(query.get('view'))
   view(viewIds.includes(requested)?requested:0)
   if(query.has('inspect')&&!query.has('fly')&&query.get('inspect')!=='closed')inspect()
   if(query.has('clean'))clean()
   if(replay){previewOnce=false}
+  else if(early){
+    briefing(early.size!==null,early.size??0)
+    if(early.action)$(early.action).click()
+  }
   else if(query.has('online')&&!app.detail){
-    const join=new URLSearchParams(location.hash.slice(1)).get('join')
     const size=Number(query.get('size'))
-    briefing(true,join===null&&[1,2,3].includes(size)?size:0)
-    if(join!==null){
-      history.replaceState(null,'',location.pathname+location.search)
-      lobby.connect(planes[app.plane][2],app.sky,join)
-    }
+    window.addEventListener('hashchange',()=>openInvitation(jet,sky))
+    if(!openInvitation(jet,sky))briefing(true,[1,2,3].includes(size)?size:0)
   }
   else if((query.has('match')||homeBriefing)&&!app.detail)briefing()
   else if(query.has('fly')){
@@ -961,19 +1271,40 @@ async function launch(){
   if(controlView)inspectControl(controlView,true)
   else if(query.has('panel'))camera.panel()
   let prev=performance.now(),stamp=prev,frames=0,stallAlert=0
-  camera.advance(0)
+  camera.advance(early&&phase==='ready' ? .30 : 0)
+  let covered=!!early
   const draw=()=>{
     const now=performance.now()
     const dt=Math.min(.065,(now-prev)*.001)
     prev=now
-    if($('guide').open||document.hidden||phase==='loading'||phase==='armed'||phase==='countdown'||phase==='paused'||phase==='result'||
+    if(pad&&!document.hidden&&document.hasFocus()){
+      pad.poll(settings.pad)
+      if(settings.testing)settings.showInputs(pad)
+      if(camera.state.flight&&(!phase||phase==='live')&&!$('guide').open){
+        const move=gestures.sample(pad.held(3),pad.axes,now)
+        if(move)specialMove(move,'pad',true)
+      }
+    }
+    // Reading the bindings must never stop an online match or its updates.
+    if(($('guide').open&&!(lobby&&phase==='live'))||document.hidden||phase==='loading'||phase==='armed'||phase==='countdown'||phase==='paused'||phase==='result'||
       phase==='eliminated'||(lobby?.size&&(phase==='connecting'||phase==='queue'))){
       stamp=now;frames=0;return
     }
+    if(tilt&&camera.state.flight)tilt.poll(dt)
     simulate(dt,true)
+    if(covered){
+      covered=false
+      load.hidden=true
+      early.reveal()
+      // Warm crash visuals off the first frame. HUD, weapons, terrain
+      // contacts and flight controls are already running for both pilots.
+      requestAnimationFrame(()=>practice.prepare())
+      setTimeout(()=>app.refine(),1250)
+    }
   }
   function simulate(dt,paint){
     const state=camera.state
+    if(flightInputs.pull&&(!state.maneuver||state.maneuver.loop))flightInputs.pull=null
     const motion=camera.advance(phase==='aftermath'?0:dt,practice.hull)
     if(state.flight){
       const m=state.maneuver,d=$('hud').dataset
@@ -992,13 +1323,15 @@ async function launch(){
       d.pathAngle=String(Math.round(state.pathAngle*180/Math.PI))
       d.climbRate=String(dt>0?Math.round(motion.y/dt):0)
       d.groundSpeed=String(dt>0?Math.round(Math.hypot(motion.x,motion.z)/dt):0)
+      d.lookYaw=String(Math.round((state.lookYaw??0)*180/Math.PI))
+      d.lookPitch=String(Math.round((state.lookPitch??0)*180/Math.PI))
     }
     burst.advance(state,dt,motion)
     app.pose(state,dt,motion)
     practice.step(state,dt,motion,hud.kind)
     if(round?.result&&phase==='live'){
       matchView=state.view
-      matchScreen('aftermath')
+      matchScreen(round.result.cause==='boundary'?'result':'aftermath')
       flightSound?.()
       app.bay.cancel()
       if(state.view!==0)view(0)
@@ -1076,13 +1409,15 @@ async function launch(){
     return
   }
   app.renderer.setAnimationLoop(draw)
-  requestAnimationFrame(()=>requestAnimationFrame(()=>{
+  if(!early)requestAnimationFrame(()=>requestAnimationFrame(()=>{
     load.style.opacity='0'
     setTimeout(()=>{load.hidden=true;app.refine()},145)
   }))
   document.body.dataset.backend=app.backend
 }
 launch().catch(error=>{
+  early?.detach()
+  early?.reveal()
   fail(error)
   if(review){
     window.__qaError=String(error)

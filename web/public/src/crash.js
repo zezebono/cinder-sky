@@ -151,7 +151,7 @@ export function createCrash(app,fx,loose,hold,scraps){
     point.y=Math.max(floor+.32,point.y+rise)
     // Fire and spill share the same flicker. Reflected light falls off
     // with the gap as a hot panel bounces away from the hillside.
-    const power=fx.fire(point,dt,intensity,id)??0
+    const power=fx.fire(point,dt,intensity,id,item)??0
     if(item.field){
       const gap=Math.max(0,point.y-floor-1.25)
       site?.glow(item.field,index,point,power/(1+.22*gap*gap),item.rest)

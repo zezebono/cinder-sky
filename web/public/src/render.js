@@ -1,4 +1,5 @@
 import {t} from './i18n.js'
+import {airframeField} from './airframeField.js'
 import {breach} from './breach.js'
 import {damageCoat} from './scars.js'
 import {impactClip} from './impactClip.js'
@@ -16,7 +17,7 @@ import {refineHood} from './sill.js'
 import {airExposure,softFocus} from './airExposure.js'
 import {nearLight} from './nearLight.js'
 import {terrainProbe} from './terrainProbe.js'
-import {cumulus} from './clouds.js'
+import {cumulus,cloudFiles} from './clouds.js'
 import {cabin,interior} from './cabin.js'
 import {pivots} from './pivots.js'
 import {asset} from './asset.js'
@@ -42,20 +43,78 @@ const options = new URLSearchParams(location.search)
 const cloud=document.documentElement.dataset.cloud==='on'
 const compact=cloud||document.documentElement.dataset.quick==='on'
 const panorama=i=>new T.TextureLoader().loadAsync(asset('./sky/'+(i===5?'marine':i)+(cloud?'.webp':'.jpg')))
-async function readModel(i){
-  const base='./models/'+planes[i][2]
-  const loader=new GLTFLoader()
-  if(compact && typeof DecompressionStream!=='undefined'){
-    try{
-      const r=await fetch(asset(base+'.bin'))
-      if(!r.ok)throw Error('Model request '+r.status)
-      const data=await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
-      return await loader.parseAsync(data,'')
-    }catch(error){
-      if(!cloud)throw error
+// Invert web/hosting/pack_models.py once before GLTFLoader sees the bytes.
+// Integer prefix sums preserve every float bit, including authored normals.
+export function unpackModel(data){
+  const view=new DataView(data)
+  if(view.getUint32(0)!==0x43534d31||view.getUint32(8,true)!==data.byteLength)throw Error('Invalid CSM1 model')
+  const length=view.getUint32(12,true),binary=28+length
+  const doc=JSON.parse(new TextDecoder().decode(new Uint8Array(data,20,length)))
+  const ids=new Set()
+  for(const mesh of doc.meshes)for(const p of mesh.primitives){
+    ids.add(p.indices).add(p.attributes.POSITION).add(p.attributes.NORMAL).add(p.attributes.TEXCOORD_0)
+  }
+  ids.delete(undefined)
+  for(const id of ids){
+    const attr=doc.accessors[id],region=doc.bufferViews[attr.bufferView]
+    const n=attr.count,channels={SCALAR:1,VEC2:2,VEC3:3}[attr.type]
+    const width=attr.componentType===5123?2:4,stride=width*channels,plane=n*channels
+    if(region.byteLength!==plane*width)throw Error('Invalid packed geometry')
+    const start=binary+(region.byteOffset??0)
+    const bytes=new Uint8Array(data,start,region.byteLength).slice()
+    for(let c=0;c<channels;c++){
+      let word=0
+      for(let j=c*n,end=j+n,out=start+c*width;j<end;j++,out+=stride){
+        const low=bytes[j]|bytes[j+plane]<<8
+        if(width===2){
+          word=(word+low)&65535
+          view.setUint16(out,word,true)
+        }else{
+          word=(word+(low|bytes[j+2*plane]<<16|bytes[j+3*plane]<<24))>>>0
+          view.setUint32(out,word,true)
+        }
+      }
     }
   }
-  return loader.loadAsync(asset(base+'.glb'))
+  view.setUint32(0,0x676c5446) // glTF
+  return data
+}
+async function inflateModel(path,packed){
+  const r=await fetch(asset(path))
+  if(!r.ok)throw Error('Model request '+r.status)
+  const data=await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+  return packed?unpackModel(data):data
+}
+
+// Share only the source bytes within a scene. Paint upgrades, damage and
+// moving parts need independent geometries, materials and textures.
+export function modelReader(packed=false){
+  const files=new Map()
+  return async function readModel(i,usePacked=packed){
+    const base='./models/'+planes[i][2]
+    const loader=new GLTFLoader()
+    if(compact && typeof DecompressionStream!=='undefined'){
+      const path=base+(usePacked?'-packed.bin':'.bin')
+      let file=files.get(path)
+      if(!file){
+        file=inflateModel(path,usePacked)
+        files.set(path,file)
+        // Cover a quick start or jet switch without retaining the inflated
+        // buffers for the rest of the flight.
+        file.then(()=>setTimeout(()=>{
+          if(files.get(path)===file)files.delete(path)
+        },2500),()=>files.delete(path))
+      }
+      try{
+        return await loader.parseAsync(await file,'')
+      }catch(error){
+        if(files.get(path)===file)files.delete(path)
+        if(usePacked)return readModel(i,false)
+        if(!cloud)throw error
+      }
+    }
+    return loader.loadAsync(asset(base+'.glb'))
+  }
 }
 
 // Load the original 4K maps after the plane is already flyable. No second
@@ -86,13 +145,19 @@ async function fullPaint(materials,i){
 export async function createScene(canvas,start) {
   const renderer=new T.WebGPURenderer({canvas,antialias:true,alpha:false,
     powerPreference:'high-performance',forceWebGL:options.get('gpu')==='gl'})
+  const readModel=modelReader(start?.duel&&document.documentElement.hasAttribute('data-packed'))
   const init=renderer.init(),tiles=terrainFiles()
-  const initialModel=start&&readModel(start.jet)
+  // Start the airframes once terrain bytes are available. This keeps
+  // offscreen shader compilation concurrent with model transfers.
+  const staged=start?.duel&&compact&&typeof DecompressionStream!=='undefined'
+  const initialModel=staged?tiles.then(()=>readModel(start.jet)):start&&readModel(start.jet)
   const initialSky=start&&panorama(start.sky)
-  // All loading starts in parallel, before the GPU and cloud programs finish.
+  const fields=cloudFiles()
+  // Keep errors observed while the renderer starts up.
   const flightFiles=Promise.all([initialModel,initialSky])
   flightFiles.catch(()=>{})
   tiles.catch(()=>{})
+  fields.catch(()=>{})
   await init
   const backend=renderer.backend.isWebGPUBackend?'WebGPU':'WebGL 2'
   const requested=options.get('lighting')
@@ -125,14 +190,22 @@ export async function createScene(canvas,start) {
   }
   window.addEventListener('resize',resize);resize()
 
-  const clouds=await cumulus(renderer,camera,sun)
+  // Submit the sky convolution as soon as the GPU and panorama are ready.
+  // It can run while we build the terrain and load the aircraft.
+  const pmrem=new T.PMREMGenerator(renderer)
+  const firstLight=initialSky?.then(pano=>lightProbe(pano,pmrem,start.sky))
+  firstLight?.catch(()=>{})
+  const companions=new Map()
+  if(staged)tiles.then(()=>Promise.all([companion(start.jet),companion(1-start.jet)])).catch(()=>{})
+  const clouds=await cumulus(renderer,camera,sun,fields)
   if(options.get('volume')==='0')clouds.toggle()
-  start?.progress(t('Lighting mountains and water…'))
+  start?.progress?.(t('Lighting mountains and water…'))
   const range=await alpine(renderer,camera,sun,clouds,tiles)
   const probe=lighting>=4?terrainProbe(renderer,range.terrainData,lighting>=5):null
-  const surface=optics(clouds,lighting>=2?range.background:null,probe)
+  const field=backend==='WebGPU'&&options.get('sdf')!=='0'&&typeof DecompressionStream!=='undefined'?airframeField():null
+  const surface=optics(clouds,lighting>=2?range.background:null,probe,lighting>=3?field:null)
   const models=new Map(),paintSets=new Map()
-  const prisms=new Map(),lights=new Map(),companions=new Map()
+  const prisms=new Map(),lights=new Map()
   // Independent copies of the compact exterior artwork. No interior pass,
   // moving panels or 4K upgrades on a distant character in the HUD rehearsal.
   function companion(i){
@@ -149,7 +222,14 @@ export async function createScene(canvas,start) {
     }).catch(e=>{companions.delete(i);throw e}))
     return companions.get(i)
   }
+  // Populate the offscreen terrain targets while the jets are in transit.
+  // The first visible frame uses the real camera and the same shadow map.
+  if(staged){
+    sun.position.set(...climates[start.sky][1]).normalize().multiplyScalar(29)
+    range.draw(start.sky)
+  }
   const [firstModel,firstSky]=await flightFiles
+  let preloadedLight=await firstLight
   let running=false
   const refinements=[]
   function refine(){
@@ -158,7 +238,7 @@ export async function createScene(canvas,start) {
       paintSets.delete(i)
       refinements.push(fullPaint(materials,i))
     }
-    return Promise.all(refinements)
+    return Promise.all([field?.refine(),clouds.refine(),...refinements])
   }
   let chosen,active,skyIndex,exterior
   const moving=new WeakMap(),wounds=new WeakMap()
@@ -209,10 +289,14 @@ export async function createScene(canvas,start) {
     }
     if(amount)coat.cool(.52*Math.exp(-(wound.age+=dt)*.46))
   }
-  const bay=bayAnimation(scene,craft)
+  const bay=bayAnimation(scene,craft,range.background.a)
   const station=pilotStation(scene,craft,sun)
+  // Each cockpit adds a different set of lights to the scene. Only revisit
+  // small, view-dependent samples when entering a new light configuration.
+  const viewSamples=[]
+  let lightSet=-1
   const fx=flightFX()
-  const air=[wingMist(scene,craft,clouds,sun),heatWake(scene,craft,camera),sonicMist(scene,craft,clouds)]
+  const air=[wingMist(scene,craft,clouds,sun,field),heatWake(scene,craft,camera),sonicMist(scene,craft,clouds,field)]
   // Animate independent objects around the local pivots of the original game art.
   // The rest pose remains directly editable in Blender.
   function pose(state,dt,motion){
@@ -223,6 +307,7 @@ export async function createScene(canvas,start) {
     bay.animate(dt,state,motion)
     station.pose(state,dt,active,skyIndex)
     const root=craft.children[0]
+    field?.setIntact(!(state.flight&&(state.integrity?.missing?.length||state.integrity?.down||state.damage>.02)))
     dressWing(root,state,dt)
     const surfaces=moving.get(root)
     animateSurfaces(surfaces,fx,state.flight,dt)
@@ -234,7 +319,7 @@ export async function createScene(canvas,start) {
     }
     for(const effect of air)effect(state,dt,motion,active,skyIndex,fx)
   }
-  async function aircraft(i){
+  async function aircraft(i,current){
     chosen=i
     if(!models.has(i)) models.set(i,(start?.jet===i?Promise.resolve(firstModel):readModel(i)).then(async({scene:root})=>{
       if(i===1)refineHood(root)
@@ -299,18 +384,20 @@ export async function createScene(canvas,start) {
       return root
     }).catch(error=>{models.delete(i);throw error}))
     const root=await models.get(i)
-    if(chosen!==i)return false
+    // The model can stay cached even if its room was left during loading.
+    if(chosen!==i||current&&!current())return false
     bay.bind(root,i===1)
     craft.clear()
     craft.add(root)
     exterior=exteriorCockpit(root,i===1)
     active=i
+    field?.select(i)
+    if(running)field?.refine()
     return true
   }
 
   // Keep the existing studio probes for aircraft paint. The far pass now
   // draws the visible environment, including the entire curved horizon.
-  const pmrem=new T.PMREMGenerator(renderer)
   const focus=uniform(0)
   const outside=uniform(0),lens=uniform(0)
   const exposure=airExposure(range.background,camera,outside)
@@ -318,7 +405,20 @@ export async function createScene(canvas,start) {
   const frame=pass(scene,camera,{resolveDepthBuffer:lighting>=1})
   // Compile against the HDR pass, including its actual lights, fog,
   // depth and MSAA. Never leave an alternate target bound between frames.
-  function prepareMaterials(group){
+  // Avoid compiling every optional damage pass in the same flight frame.
+  // Three.js can still compile a material on demand before its warmup.
+  const warmups=[]
+  function warmNext(){
+    compile(warmups.shift())
+    if(warmups.length)requestAnimationFrame(warmNext)
+  }
+  function prepareMaterials(group,perView=false){
+    if(perView)viewSamples.push({group,views:new Set([lightSet])})
+    if(!staged)return compile(group)
+    warmups.push(group)
+    if(warmups.length===1)requestAnimationFrame(warmNext)
+  }
+  function compile(group){
     const previous=renderer.getRenderTarget()
     try{
       renderer.setRenderTarget(frame.renderTarget)
@@ -332,15 +432,16 @@ export async function createScene(canvas,start) {
   const pipeline=new T.RenderPipeline(renderer,near?.image??focused)
   let soft=options.get('soft')!=='0'
   let previous, request=0,preloaded=firstSky
-  async function weather(i) {
+  async function weather(i,current) {
     const id=++request
     if(skyIndex===i)return true
     const pano=start?.sky===i&&preloaded?preloaded:await panorama(i)
-    if(pano===preloaded)preloaded=null
-    if (id!==request){pano.dispose();return false}
+    const prepared=pano===preloaded?preloadedLight:null
+    if(pano===preloaded)preloaded=preloadedLight=null
+    if (id!==request||current&&!current()){pano.dispose();prepared?.dispose();return false}
     pano.colorSpace=T.SRGBColorSpace
     pano.wrapS=T.RepeatWrapping
-    const env=lightProbe(pano,pmrem,i)
+    const env=prepared??lightProbe(pano,pmrem,i)
     const [,dir,color,key,ambient,,bounce]=climates[i]
     // Match the gentle wash of skylight on distant surfaces. Keep
     // it negligible at the near camera and warmer near sunset.
@@ -395,7 +496,7 @@ export async function createScene(canvas,start) {
       fill.intensity*=.82
     }
     sun.intensity=key*(1-shade)*(.09+.91*valleyLight)
-    surface.shadow((1-shade)*(.09+.91*valleyLight))
+    surface.shadow((1-shade)*(.09+.91*valleyLight),craft.quaternion)
     // The cockpit contains real 3D instrument screens and transparent HUD
     // glass. In this view move the filter to the terrain/sky pass alone.
     const amount=soft?.26:0
@@ -409,8 +510,17 @@ export async function createScene(canvas,start) {
       fill.intensity=hemi
       rim.intensity=edge
     }
+    // Wait for the render pass to update the light list for this view.
+    const next=station.active?active:-1
+    if(next!==lightSet){
+      lightSet=next
+      for(const sample of viewSamples)if(!sample.views.has(next)){
+        sample.views.add(next)
+        prepareMaterials(sample.group.clone())
+      }
+    }
   }
-  return {lighting,terrainDepth:range.background.a,damageCoat,prepareMaterials,clipWreck:impactClip(renderer),site:range.site,wash:range.wash,ground:range.ground,drawMap:range.drawMap,scene,renderer,backend,camera,craft,bay,fx,draw,pose,aircraft,weather,refine,syncLight,toggleClouds:clouds.toggle,
+  return {field,lighting,terrainDepth:range.background.a,damageCoat,prepareMaterials,clipWreck:impactClip(renderer),site:range.site,wash:range.wash,ground:range.ground,drawMap:range.drawMap,scene,renderer,backend,camera,craft,bay,fx,draw,pose,aircraft,weather,refine,syncLight,toggleClouds:clouds.toggle,
     beforeDraw,setInspection,get inspection(){return inspection},
     get soft(){return soft},set soft(enabled){soft=enabled},
     get plane(){return active},get sky(){return skyIndex},get prism(){return prisms.get(active)},

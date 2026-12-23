@@ -5,6 +5,7 @@ import * as T from 'three'
 import {createCombustion} from './combustion.js'
 import {createAirFire} from './airFire.js'
 import {createGroundSmoke} from './groundSmoke.js'
+import {wreckField,deflect} from './wreckField.js'
 const {smoothstep:fade,clamp,lerp}=T.MathUtils
 const tau=Math.PI*2
 const vec=()=>new T.Vector3()
@@ -154,6 +155,7 @@ export function createAsh(scene,camera,ground,lighting=0,terrainDepth){
     const q=pool[count<limit?count++:next++%limit]
     q.kind=kind;q.size=size;q.life=life;q.age=0;q.opacity=1;q.heat=0
     q.p.copy(position);q.v.set(0,0,0);q.flow.set(0,0,0)
+    q.obstacle=null
     q.spin=rand()*1.8-.9;q.angle=tau*rand();q.tile=rand()*4|0
     q.phase=rand();q.check=0;q.clear=true
     return q
@@ -255,7 +257,7 @@ export function createAsh(scene,camera,ground,lighting=0,terrainDepth){
   }
   // A flame is tied to a hot piece of metal, but each rising fold and
   // column of smoke stays in the air when the metal bounces or slides.
-  function fire(position,dt,intensity,id){
+  function fire(position,dt,intensity,id,item){
     if(!(dt>0&&intensity>0))return 0
     const k=clamp(intensity,0,1)
     let source=fires.find(f=>f.tick!==tick&&(id!=null?f.id===id:f.p.distanceToSquared(position)<16))
@@ -265,6 +267,7 @@ export function createAsh(scene,camera,ground,lighting=0,terrainDepth){
       fires.push(source)
     }
     source.tick=tick
+    source.obstacle=item?wreckField(item,position,source.obstacle):null
     const hot=fade(k,.29,.81),size=.21+.99*k
     const clock=source.phase+=dt*3.7
     const pulse=.91+.103*Math.sin(clock*2.4)+.077*Math.sin(clock*4.18)+.046*Math.cos(clock*7.67)
@@ -293,6 +296,8 @@ export function createAsh(scene,camera,ground,lighting=0,terrainDepth){
       s.v.set(Math.sin(clock*.84)*1.65,1.4+3.65*k*pulse,Math.cos(1.17*clock)*1.55)
       s.v.addScaledVector(normal.copy(delta).multiplyScalar(1/dt).clampLength(0,9),.5)
       s.flow.set(3.6+.64*Math.sin(clock*.47),1.67+3.54*k+rand(),1.11+.71*Math.cos(.64*clock))
+      s.obstacle=source.obstacle
+      deflect(s.obstacle,s.p,s.v,.29*size)
     }
     source.smoke=total-Math.floor(total)
     if(hot){
@@ -311,6 +316,7 @@ export function createAsh(scene,camera,ground,lighting=0,terrainDepth){
         q.v.set(.81+.97*Math.sin(clock*2.06)-Math.cos(angle),pulse*(4+5.6*rand())*size,
           .43+.91*Math.cos(clock)-Math.sin(angle))
         q.p.y+=q.size*.54
+        deflect(source.obstacle,q.p,q.v,.10*size)
         if(rand()<hot*(.18+.28*fade(pulse,.78,1.08))){
           const spark=emit('ember',sample,.023+.035*rand(),.65+rand()*.82)
           spark.age=q.age

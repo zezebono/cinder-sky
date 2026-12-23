@@ -1,10 +1,33 @@
 // Segment contacts against the rendered faces of the moving aircraft.
 import {Box3,Matrix4,Quaternion,Ray,Triangle,Vector3} from 'three'
 
-function visible(mesh,root){
+// A second round can arrive in the same step as a tear. Rebuild the
+// bounds from the current index range, including only referenced vertices.
+function batchBounds(pos,index,begin,end,box){
+  if(index&&index.itemSize===1&&!index.normalized&&!index.isInterleavedBufferAttribute&&!index.isFloat16BufferAttribute&&
+    (index.array instanceof Uint16Array||index.array instanceof Uint32Array)&&
+    pos.itemSize===3&&!pos.normalized&&!pos.isInterleavedBufferAttribute&&pos.array instanceof Float32Array){
+    const xyz=pos.array,ids=index.array
+    let x0=Infinity,y0=Infinity,z0=Infinity,x1=-Infinity,y1=-Infinity,z1=-Infinity
+    for(let i=begin;i<end;i++){
+      const j=ids[i]*3,x=xyz[j],y=xyz[j+1],z=xyz[j+2]
+      x0=Math.min(x0,x);y0=Math.min(y0,y);z0=Math.min(z0,z)
+      x1=Math.max(x1,x);y1=Math.max(y1,y);z1=Math.max(z1,z)
+    }
+    box.min.set(x0,y0,z0)
+    box.max.set(x1,y1,z1)
+  }else{
+    const point=new Vector3()
+    for(let i=begin;i<end;i++)box.expandByPoint(point.fromBufferAttribute(pos,index?index.getX(i):i))
+  }
+}
+
+function visible(mesh,root,maskedTarget){
   let attached=false
   for(let node=mesh;node;node=node.parent){
-    if(!node.visible)return false
+    // A ridge can hide a whole live aircraft from the launcher while the
+    // projectile is already on the far side. Detached/hidden parts stay gone.
+    if(!node.visible&&!(maskedTarget&&node===root))return false
     if(node===root)attached=true
   }
   return attached
@@ -37,10 +60,7 @@ export function createContacts(root){
       const end=Math.min(limit,last)
       for(let begin=Math.max(first,drawRange.start,0);begin+2<end;begin+=384){
         const box=new Box3(),stop=Math.min(begin+384,end)
-        for(let i=begin;i<stop;i++){
-          a.fromBufferAttribute(pos,index?index.getX(i):i)
-          box.expandByPoint(a)
-        }
+        batchBounds(pos,index,begin,stop,box)
         box.applyMatrix4(local)
         bounds.union(box)
         chunks.push({begin,stop,box,material})
@@ -58,7 +78,7 @@ export function createContacts(root){
   function overlaps(box){
     return sweep.intersectsBox(box)&&ray.intersectsBox(box)
   }
-  function intersect(start,stop){
+  function intersect(start,stop,maskedTarget){
     sweep.makeEmpty().expandByPoint(start).expandByPoint(stop)
     if(!sweep.intersectsBox(whole))return null
     ray.origin.copy(start)
@@ -68,7 +88,7 @@ export function createContacts(root){
     ray.direction.normalize()
     let found=false,hitMesh=null
     for(const {mesh,bounds,chunks,local,index,pos} of parts){
-      if(!overlaps(bounds)||!visible(mesh,root))continue
+      if(!overlaps(bounds)||!visible(mesh,root,maskedTarget))continue
       for(const {begin,stop,box,material} of chunks){
         if(!material?.visible||!overlaps(box))continue
         for(let i=begin;i+2<stop;i+=3){
@@ -103,13 +123,18 @@ export function createContacts(root){
   const old=pose(),now=pose(),mid=pose(),previous=pose(),inverse=new Matrix4(),matrix=new Matrix4()
   const start=new Vector3(),stop=new Vector3()
   let fraction=Infinity
-  function reset(){
+  function reset(motion,before){
     fraction=Infinity
     root.updateWorldMatrix(true,false)
-    inverse.copy(root.matrixWorld).invert()
     root.matrixWorld.decompose(old.p,old.q,old.s)
+    inverse.copy(root.matrixWorld)
+    // After a network gap, hold the new position fixed in world space.
+    // The start of both projectile sweeps uses the previous player origin.
+    if(motion)inverse.setPosition(old.p.add(motion))
+    inverse.invert()
+    if(before)before.copy(inverse)
   }
-  function cast(fromWorld,toWorld,before,initial,tracked){
+  function cast(fromWorld,toWorld,before,initial,tracked,maskedTarget=false){
     // Damage can change the geometry between two rounds in this same
     // step. Refresh bounds without resetting the saved missile pose.
     if(revision!==root.userData.damageRevision)rebuild()
@@ -131,18 +156,22 @@ export function createContacts(root){
       }
       stop.lerpVectors(fromWorld,toWorld,t).applyMatrix4(matrix)
       if(!hit){
-        hit=intersect(start,stop)
+        hit=intersect(start,stop,maskedTarget)
         // The returned face follows the current mesh pose. Its time within
         // the sweep must instead be measured in the moving group's frame.
-        if(hit&&tracked)fraction=(i-1+start.distanceTo(closest)/start.distanceTo(stop))/steps
+        if(hit){
+          const t=(i-1+start.distanceTo(closest)/start.distanceTo(stop))/steps
+          if(tracked)fraction=t
+          else hit.fraction=t
+        }
       }
       start.copy(stop)
     }
     return hit
   }
-  function cross(fromWorld,toWorld){
+  function cross(fromWorld,toWorld,maskedTarget=false){
     fraction=Infinity
-    const hit=cast(fromWorld,toWorld,inverse,old,true)
+    const hit=cast(fromWorld,toWorld,inverse,old,true,maskedTarget)
     inverse.copy(matrix)
     old.p.copy(now.p);old.q.copy(now.q);old.s.copy(now.s)
     return hit
@@ -150,9 +179,9 @@ export function createContacts(root){
   reset()
   // Independent short segments can cross in the same frame as the
   // tracked light. Never advance that light's saved pose or fraction here.
-  function probe(from,to,before){
+  function probe(from,to,before,maskedTarget=false){
     matrix.copy(before).invert().decompose(previous.p,previous.q,previous.s)
-    return cast(from,to,before,previous,false)
+    return cast(from,to,before,previous,false,maskedTarget)
   }
   return {reset,cross,probe,get fraction(){return fraction}}
 }

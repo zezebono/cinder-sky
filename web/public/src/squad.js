@@ -2,11 +2,17 @@
 // interpolator, collision mesh, countermeasures and threat for every peer.
 import * as T from 'three'
 import {createFlight} from './flight.js'
-import {createNetFlight,createNetArt} from './netFlight.js'
+import {createNetFlight,createNetArt,createLockWarning} from './netFlight.js'
 import {createContacts} from './contacts.js'
 import {screened} from './pursuit.js'
 
-export function formationFlight({slot,jet},size,ground){
+export function formationFlight({slot,jet},size,ground,mode='teams'){
+  if(mode==='survival'){
+    const angle=slot*Math.PI/size,radius=1500/Math.sin(Math.PI/(2*size))
+    const east=radius*Math.sin(angle),south=radius*Math.cos(angle)-1500
+    const heading=Math.atan2(Math.sin(angle),Math.cos(angle))
+    return createFlight(jet==='su57'?1:0,{east,south,altitude:Math.max(2100,ground(east,south)+500),heading})
+  }
   const side=slot%2, lane=Math.floor(slot/2)-(size-1)/2
   const east=lane*410+side*125,south=side?-3000:0
   const altitude=Math.max(1800+side*45+lane*55,ground(east,south)+500)
@@ -31,7 +37,7 @@ export function squadPool(app,sound){
     const {shell,contacts}=models[plane][index]
     shell.visible=false
     for(const part of shell.children)part.visible=true
-    const art=effects[ordinal]??=createNetArt(scene,camera,sound,ground)
+    const art=effects[ordinal]??=createNetArt(scene,camera,sound,ground,app.terrainDepth)
     art.reset()
     return {shell,contacts,art}
   }
@@ -41,11 +47,11 @@ export function squadPool(app,sound){
 function emptyThreat(){
   return {active:false,status:'idle',gap:0,closest:Infinity,time:null,hold:0,count:0,side:0}
 }
-export function createSquad(room,pilot,app,fleet,acquire){
-  const {slot,size,dead,roster}=room
+export function createSquad(room,pilot,app,fleet,acquire,sound=()=>{}){
+  const {slot,size,dead,roster,mode='teams'}=room
   const {camera,ground}=app
   const peers=new Map(),used=[0,0],local=new T.Vector3()
-  const display={slot,size,dead,target:slot^1,contacts:[]}
+  const display={slot,size,dead,mode,target:mode==='survival'?(slot+size)%(2*size):slot^1,contacts:[]}
   let target,painted,ordnance=null
   function send(frame){
     // A missile keeps its original recipient independently of the current
@@ -57,16 +63,16 @@ export function createSquad(room,pilot,app,fleet,acquire){
     if(frame.type==='intercept'||frame.type==='hit'&&frame.weapon==='missile')ordnance=null
   }
   for(const member of roster){
-    const rival=formationFlight(member,size,ground)
+    const rival=formationFlight(member,size,ground,mode)
     if(member.slot===slot){
       Object.assign(pilot,rival)
       continue
     }
-    const inbox=[],plane=rival.plane
-    const net=createNetFlight({inbox,send},pilot,ground,rival)
+    const plane=rival.plane
+    const net=createNetFlight({send},pilot,ground,rival)
     const mesh=acquire(fleet.get(plane).shell,plane,used[plane]++,peers.size)
-    const contact={slot:member.slot,jet:member.jet}
-    const peer={...member,...mesh,net,inbox,rival,contact,enemy:member.slot%2!==slot%2,
+    const contact={slot:member.slot,jet:member.jet,covered:true}
+    const peer={...member,...mesh,net,rival,contact,enemy:mode==='survival'||member.slot%2!==slot%2,
       before:new T.Matrix4(),ui:emptyThreat(),velocity:{},events:[],aim:-1}
     peers.set(member.slot,peer)
     display.contacts.push(contact)
@@ -75,6 +81,7 @@ export function createSquad(room,pilot,app,fleet,acquire){
   const tx=target.net
   const enemies=[...peers.values()].filter(p=>p.enemy)
   display.threats=enemies.map(p=>p.ui)
+  const lockWarning=createLockWarning(sound)
   const hitEvents=[]
   function select(next){
     if(!next||!next.enemy||next===target||dead.has(next.slot))return false
@@ -90,50 +97,61 @@ export function createSquad(room,pilot,app,fleet,acquire){
   function retire(id){
     const peer=peers.get(id)
     if(!peer)return
+    if(peer.contact===display.painter)display.painter=null
     peer.art.reset()
     peer.ui.active=false
     peer.shell.visible=false
-    peer.inbox.length=0
+    peer.events.length=0
     display.contacts=display.contacts.filter(c=>c.slot!==id)
     if(peer===target){
-      const closest=enemies.filter(p=>!dead.has(p.slot))
-        .sort((a,b)=>Number(a.contact.covered)-Number(b.contact.covered)||a.contact.distance-b.contact.distance)
-      select(closest[0])
+      // Retain roster order if every survivor is hidden. Comparing distances
+      // behind cover would give the player a live proximity hint.
+      const alive=enemies.filter(p=>!dead.has(p.slot))
+      const visible=alive.filter(p=>!p.contact.covered).sort((a,b)=>a.contact.distance-b.contact.distance)
+      select(visible[0]??alive[0])
+      if(!alive.length)lockWarning.reset()
     }
     return peer
   }
-  function advance(dt,state,cue,sweep){
-    for(const packet of room.inbox.splice(0)){
-      const peer=peers.get(packet.from)
-      if(peer&&!dead.has(peer.slot))peer.inbox.push(packet)
-    }
+  function receive(){
     hitEvents.length=0
+    for(const peer of peers.values())peer.events.length=0
+    // The session rejects packets received after elimination. A validated
+    // hit already in the queue preceded that notice, even if the shooter's
+    // model was retired before this frame. Preserve order across shooters.
+    for(const m of room.inbox.splice(0)){
+      const peer=peers.get(m.from)
+      if(!peer||!peer.net.accept(m))continue
+      const aimedHere=peer.enemy&&m.target===slot
+      if(m.type==='hit'){
+        if(!aimedHere)continue
+        hitEvents.push(m)
+      }
+      if(dead.has(peer.slot))continue
+      if(m.type==='pose')peer.aim=m.target
+      // Another pilot's missile cannot trigger our alarm or consume our flares.
+      if((m.type==='launch'||m.type==='intercept')&&!aimedHere)continue
+      if(m.type==='pose'&&m.missile&&(!peer.enemy||m.missile.target!==slot))m.missile=null
+      peer.events.push(m)
+    }
+    return hitEvents
+  }
+  function advance(dt,state,cue,sweep){
+    receive()
+    const previous=painted
     painted=null
     let lock=0
     for(const peer of peers.values()){
       if(dead.has(peer.slot))continue
       const {net,contact:c,rival:r,shell,enemy}=peer
-      const events=peer.events
-      events.length=0
-      for(const m of net.poll()){
-        if(m.type==='pose')peer.aim=m.target
-        if(m.type==='hit'){
-          if(!enemy||m.target!==slot)continue
-          hitEvents.push(m)
-        }
-        // Keep a separate threat path for each attacker. Another pilot's
-        // missile must never set off our own warning or consume our flares.
-        if((m.type==='launch'||m.type==='intercept')&&(!enemy||m.target!==slot))continue
-        if(m.type==='pose'&&m.missile&&(!enemy||m.missile.target!==slot))m.missile=null
-        events.push(m)
-      }
       net.advance(dt,peer.velocity)
-      if(sweep&&enemy){
+      if(sweep&&enemy&&!net.rebased){
         shell.updateMatrixWorld()
         peer.before.copy(shell.matrixWorld).invert()
       }
       const p=shell.position.set(r.east-state.east,r.altitude-state.altitude,r.south-state.south)
       shell.rotation.set(r.pitch+.013,r.heading,r.bank,'YXZ')
+      if(net.rebased&&enemy)peer.contacts.reset(state.motion,peer.before)
       c.dx=p.x;c.dy=p.y;c.dz=p.z;c.yaw=r.heading;c.distance=Math.round(p.length())
       c.covered=net.stale||screened(ground,state,p.x,p.y,p.z)
       shell.visible=!c.covered
@@ -149,11 +167,13 @@ export function createSquad(room,pilot,app,fleet,acquire){
       }
     }
     Object.assign(cue,target.velocity)
+    display.painter=painted?.contact??null
     const source=painted??target
     cue.distance=source.contact.distance
     cue.covered=source.contact.covered
     // Keep just one lock warning even when several enemies are painting us.
-    peers.values().next().value.art.alert(dt,cue,lock,state,source.shell)
+    const masked=previous&&!dead.has(previous.slot)&&!previous.net.stale&&previous.contact.covered
+    lockWarning.alert(dt,cue,lock,state,source.shell,masked)
     cue.squad=display
     return hitEvents
   }
@@ -172,21 +192,39 @@ export function createSquad(room,pilot,app,fleet,acquire){
     return ui.active
   }
   function probe(from,to){
-    let best=null,d=Infinity
+    let best=null
     for(const peer of enemies){
-      if(!peer.shell.visible||dead.has(peer.slot))continue
-      const hit=peer.contacts.probe(from,to,peer.before)
-      if(!hit)continue
-      const dist=hit.distanceToSquared(from)
-      if(dist<d){best={hit,peer};d=dist}
+      if(peer.net.stale||dead.has(peer.slot))continue
+      const hit=peer.contacts.probe(from,to,peer.before,peer.contact.covered)
+      if(hit&&(!best||hit.fraction<best.hit.fraction))best={hit,peer}
     }
     return best
   }
   function close(){
+    lockWarning.reset()
     for(const p of peers.values()){
       p.shell.visible=false
       p.art.reset()
     }
+  }
+  function expire(){
+    close()
+    painted=display.painter=null
+    for(const p of peers.values()){
+      p.net.expire()
+      p.contact.covered=true
+      Object.assign(p.ui,emptyThreat(),{seeking:false,count:p.ui.count})
+    }
+  }
+  function inFlareRange(limit){
+    if(dead.has(slot))return false
+    for(const peer of enemies){
+      if(dead.has(peer.slot))continue
+      const {contact,ui}=peer
+      if(!contact.covered&&contact.distance<=limit)return true
+      if(ui.active&&ui.gap<=limit)return true
+    }
+    return false
   }
   // The current target already passes through the shared duel effect path.
   function otherEngines(emit,dt){
@@ -195,5 +233,5 @@ export function createSquad(room,pilot,app,fleet,acquire){
         emit(p.rival,p.shell.quaternion,dt)
     }
   }
-  return {tx,display,advance,defend,probe,cycle,retire,close,otherEngines,get target(){return target}}
+  return {tx,display,receive,advance,defend,probe,cycle,retire,close,expire,otherEngines,inFlareRange,get target(){return target}}
 }

@@ -1,4 +1,5 @@
 import {t} from './i18n.js'
+import {supportsTouch} from './controlSettings.js'
 // Cinder Sky's screen-space instruments. All coordinates refer to a 1080-high
 // flight frame, except for the separately scaled, touch-safe corner groups.
 import {instrumentPose} from './maneuvers.js'
@@ -52,7 +53,10 @@ const faultMasks=[
 ]
 const faultLabels=[['roll','ROLL'],['pitch','PITCH'],['yaw','YAW'],['thrust','THR'],['drag','DRAG']]
 const alertRed='#ff655d'
+const edgeAmber='#ffdc82'
 const lockBreak={terrain:'MASKED',turn:'TURN',accel:'SPEED',brake:'BRAKE',extend:'BREAK AWAY',range:'RANGE',angle:'ANGLE',evade:'EVADE',sight:'SIGHT'}
+const located=p=>p?.rival&&!p.covered&&p.phase!=='hidden'&&p.phase!=='destroyed'&&p.phase!=='pending'
+const echoLifetime=2
 
 export function createHUD(canvas) {
   const c=canvas.getContext('2d')
@@ -60,10 +64,13 @@ export function createHUD(canvas) {
   const mapButton=document.getElementById('hudRange')
   const coarse=matchMedia('(pointer:coarse)')
   const stock=[{},{}],track=[]
+  const fixes=new Map()
+  let generation,roster,tiltMode,menuBottom=0
   let kind='medium'
   let time,distance,x,y,phase,zoom,flash,width,height,scale,ratio,touch,corner,inset,bottom,side
   function reset(){
     squad.sync(null)
+    fixes.clear()
     time=distance=x=y=zoom=flash=0
     track.length=0
     for(const item of stock)Object.assign(item,{medium:80,short:40})
@@ -80,7 +87,8 @@ export function createHUD(canvas) {
     canvas.dataset.range=ranges[zoom]
   }
   function resize(){
-    width=innerWidth;height=innerHeight;touch=coarse.matches;ratio=devicePixelRatio
+    width=innerWidth;height=innerHeight;touch=supportsTouch(coarse);ratio=devicePixelRatio
+    tiltMode=document.body?.dataset?.tilt
     const pixel=Math.min(ratio,2,Math.sqrt(2250000/(width*height)))
     canvas.width=Math.round(width*pixel)
     canvas.height=Math.round(height*pixel)
@@ -88,6 +96,13 @@ export function createHUD(canvas) {
     corner=Math.min(width/660,height/720,Math.max(.53,scale))
     inset=Math.min(width*.05,height*.093)
     bottom=height-Math.max(touch?65:0,Math.min(width*.055,height*.05))
+    if(tiltMode){
+      // The touch strip can grow to three rows on narrow phones. Read the
+      // actual layout on changes only, including the device's safe inset.
+      const bar=document.getElementById('pilotControls')?.getBoundingClientRect()
+      if(bar?.height)bottom=Math.min(bottom,bar.top-6)
+      menuBottom=document.getElementById('hudMenu')?.getBoundingClientRect().bottom??0
+    }
     side=Math.min(300*corner,height*.285,width*.315)
     if(mapButton)Object.assign(mapButton.style,{position:'absolute',left:inset+'px',
       top:(bottom-side)+'px',width:side+'px',height:side+'px'})
@@ -113,7 +128,7 @@ export function createHUD(canvas) {
     label('TIME',0,0,24,'left')
     label(pad(Math.floor(t/6000))+"′"+pad(Math.floor(t/100)%60)+'″'+pad(t%100),95,0,25,'left',hot)
     label(focus?'TGT':'DIST',0,32,24,'left')
-    const d=focus?.rival&&focus.phase!=='destroyed'?focus.distance+' M':'—'
+    const d=located(focus)?focus.distance+' M':'—'
     label(focus?d:(distance/1000).toFixed(2)+' KM',95,32,24,'left',hot)
     c.restore()
   }
@@ -179,6 +194,28 @@ export function createHUD(canvas) {
     c.strokeStyle='#fff7d6';c.lineWidth=1.7;c.stroke()
     c.restore()
   }
+  // Only a visible observation may move a radar fix. Store world positions,
+  // so turning our jet or switching targets never moves a hidden aircraft.
+  function remember(key,contact){
+    if(!Number.isFinite(contact.dx)||!Number.isFinite(contact.dz))return
+    let fix=fixes.get(key)
+    if(!fix)fixes.set(key,fix={})
+    fix.east=x+contact.dx
+    fix.south=y+contact.dz
+    fix.time=time
+  }
+  function observe(cue){
+    const group=cue?.squad
+    if(group!==roster||generation!==cue?.trackGeneration||!cue?.rival||cue.phase==='destroyed'){
+      fixes.clear()
+      generation=cue?.trackGeneration
+      roster=group
+    }
+    if(!cue?.rival||cue.phase==='destroyed')return
+    if(group){
+      for(const jet of group.contacts)if(!jet.covered)remember(jet.slot,jet)
+    }else if(located(cue))remember(cue.rival,cue)
+  }
   function compass(left,bottom,side,state){
     const {heading,east,south,drawMap}=state
     // The practice companion and the path use the same game map.
@@ -201,6 +238,17 @@ export function createHUD(canvas) {
     line(0,0,-140,-193);line(0,0,140,-193)
     c.strokeStyle='#69fd8294';c.lineWidth=1.45;c.stroke()
     c.save();c.rotate(heading)
+    const boundary=state.boundary
+    if(boundary&&Math.abs(boundary.margin)*unit<248){
+      // Keep the perimeter at terrain scale, even where radar contacts
+      // are spread apart for readability. The map bezel clips the box.
+      const a=boundary.arena
+      c.beginPath()
+      c.rect((a.west-east)*unit,(a.north-south)*unit,(a.east-a.west)*unit,(a.south-a.north)*unit)
+      c.setLineDash([12,6])
+      stroke(boundary.outside?alertRed:boundary.warning?edgeAmber:'#ffdc8299',2.5)
+      c.setLineDash([])
+    }
     c.beginPath()
     for(let i=0;i<36;i++){
       line(0,-144,0,i%3===0?-135:-140)
@@ -221,7 +269,7 @@ export function createHUD(canvas) {
     }
     c.restore()
     const cue=state.focus
-    const show=cue?.rival&&cue.phase!=='destroyed'
+    const show=located(cue)
     const k=Math.min(1.35,Math.max(.9,.57/r))
     const cos=Math.cos(heading),sin=Math.sin(heading)
     function radarPoint(contact){
@@ -234,6 +282,21 @@ export function createHUD(canvas) {
       const limit=Math.min(144,(150-margin)/Math.abs(ux),(uy>0?107-margin:193-margin)/Math.abs(uy))
       const radius=Math.min(limit,Math.max(length,21+21*k+.36*length))
       return {x:ux*radius,y:uy*radius,edge:length>limit}
+    }
+    function echo(key){
+      const fix=fixes.get(key)
+      if(!fix)return
+      const age=time-fix.time
+      if(age<0||age>=echoLifetime)return
+      const point=radarPoint({dx:fix.east-east,dz:fix.south-south})
+      c.save()
+      c.translate(point.x,point.y);c.scale(k,k)
+      c.globalAlpha=.83*(1-age/echoLifetime)
+      c.beginPath()
+      c.setLineDash([5,4])
+      c.arc(0,0,11,0,TAU)
+      stroke('#ffbc82',2.8)
+      c.restore()
     }
     const {x:mx,y:my,edge}=show?radarPoint(cue):{x:0,y:0}
     for(let i=0;i<4;i++){
@@ -252,7 +315,8 @@ export function createHUD(canvas) {
     c.fillStyle=hot;c.fill();c.strokeStyle=ink;c.lineWidth=2;c.stroke()
     const shift=show&&mx>10&&my<-126
     label(ranges[zoom]+' KM',shift?-136:136,-170,r<.5?25:20,shift?'left':'right',hot)
-    if(cue?.squad)squad.radar(cue.squad,radarPoint,heading,k,mx,my)
+    if(cue?.rival&&!show&&cue.phase!=='destroyed')echo(cue.squad?.target??cue.rival)
+    if(cue?.squad)squad.radar(cue.squad,radarPoint,heading,k,mx,my,echo)
     if(show){
       // Heading and bearing are independent. The plane faces the way the
       // rival is moving. The outer chevron points beyond the map frame.
@@ -445,10 +509,53 @@ export function createHUD(canvas) {
     }
     stroke(hot,2.8)
   }
+  function arenaWarning({boundary:b,heading,focus}){
+    if(!b||b.expired||!b.warning&&!b.nearCeiling)return
+    const h=b.warning&&b.nearCeiling?80:42
+    const k=Math.min(width/610,height/690,Math.max(.55,corner))
+    const tone=b.outside?alertRed:edgeAmber
+    // Leave the central missile alert and the lock line above the scope
+    // free. Touch controls occupy two rows across the bottom of the screen.
+    c.save()
+    if(width<height){
+      const top=Math.min(bottom-side-58*corner,height*.695-32*Math.max(.61,corner))-h*k
+      // A centred rival can displace the missile warning below the sight.
+      const blocked=top<.57*height+45&&alertHeight(focus)===.57
+      c.translate(inset,blocked?.57*height-21-h*k:top)
+    }else if(touch||width<=720||height<510)
+      c.translate(width-inset-300*k,Math.max(57,height*.12))
+    else c.translate(width/2-150*k,height*.84-h*k/2)
+    c.scale(k,k)
+    c.fillStyle='rgba(16,20,23,.62)'
+    c.fillRect(0,0,300,h)
+    c.beginPath()
+    for(const x of [0,300])line(x,0,x,h)
+    stroke(tone,2.6)
+    c.translate(0,21)
+    if(b.warning){
+      // Rotate world north into the same heading-up frame as the scope,
+      // including its heading reversal during an inverted loop.
+      c.save();c.translate(24,0);c.rotate(heading-b.bearing)
+      c.beginPath()
+      line(0,13,0,-13);c.moveTo(-10,-3);c.lineTo(0,-13);c.lineTo(10,-3)
+      stroke(tone,3.8);c.restore()
+      label(b.outside?'RETURN':'ARENA EDGE',47,0,22,'left',tone)
+      label(b.outside?Math.ceil(b.remaining)+' s':Math.round(b.margin)+' M',287,0,24,'right',tone)
+      c.translate(0,38)
+    }
+    if(b.nearCeiling){
+      c.beginPath();line(12,-10,36,-10)
+      c.moveTo(15,0);c.lineTo(24,9);c.lineTo(33,0)
+      stroke(edgeAmber,3)
+      label('CEILING',47,0,22,'left',edgeAmber)
+      label(b.arena.ceiling+' M',287,0,24,'right',edgeAmber)
+    }
+    c.restore()
+  }
   function alertHeight(p){
     const top=width/height<1.12?.26:.21
     // Keep the initial head-on lock box and its labels readable.
-    if(!p.off&&Math.abs(p.x-.5)*width<Math.max(120,135*scale)&&Math.abs(p.y-top)*height<Math.max(62,95*scale))return .57
+    if(located(p)&&!p.off&&Math.abs(p.x-.5)*width<Math.max(120,135*scale)&&Math.abs(p.y-top)*height<Math.max(62,95*scale))return .57
     return top
   }
   function hostile(p){
@@ -459,7 +566,9 @@ export function createHUD(canvas) {
     const color=lost?ice:locked?alertRed:'#ffdc82'
     const text=lost?'LOCK BROKEN':locked?'ENEMY LOCK':'TRACKING'
     const reason=lost?lockBreak[p.enemyReason]:''
-    const hint=locked&&p.onTail?(p.brakeHint?(touch?t('Brake hard'):t('E  BRAKE')):(touch?t('TURN HARD'):t('A / D  TURN HARD'))):''
+    // The pilot painting us can be different from our selected target.
+    const visible=p.squad?p.squad.painter&&!p.squad.painter.covered:located(p)
+    const hint=locked&&p.onTail&&visible?(p.brakeHint?(touch?t('Brake hard'):t('E  BRAKE')):(touch?t('TURN HARD'):t('A / D  TURN HARD'))):''
     const secondary=m?.active||m?.hold>0||['missed','decoy','hit'].includes(p.phase)
     c.save()
     if(secondary){
@@ -567,7 +676,7 @@ export function createHUD(canvas) {
     label(kind,0,65,24,'left',ink)
     label(p.rival?p.limit+' M':'···',95,65,24,'left',hot)
     label(status,0,97,23,'left',tone)
-    if(p.damage&&!done)label(name+'  '+t('DMG')+' '+Math.round(p.damage*100)+'%',0,161,22,'left','#ffbd80')
+    if(p.damage&&located(p))label(name+'  '+t('DMG')+' '+Math.round(p.damage*100)+'%',0,161,22,'left','#ffbd80')
     if(p.hits)label(t('KILL')+'    '+pad(p.hits),0,129,23,'left',ice)
     if(p.incoming&&!done&&p.missile?.status!=='tracking')label('INCOMING',0,193,25,'left',alertRed)
     c.restore()
@@ -591,7 +700,7 @@ export function createHUD(canvas) {
       }
       if(done)return
     }
-    if(!p.rival||p.covered||p.phase==='hidden')return
+    if(!located(p))return
     c.save()
     let x=p.x*w,y=p.y*h
     if(p.off){
@@ -627,12 +736,13 @@ export function createHUD(canvas) {
     const tx=(flip?-1:1)*clearance,align=flip?'right':'left'
     label(String(p.distance),tx,-3,22,align,hot)
     label(name,tx,20,21,align,hot)
-    if(p.squad&&p.squad.target>=0)label(callSign(p.squad.target),tx,43,20,align,'#ffb190')
+    if(p.squad&&p.squad.target>=0)label(callSign(p.squad.target,p.squad.mode),tx,43,20,align,'#ffb190')
     if(locked||p.lost)label(locked?'LOCK':'LOST',near?tx:0,near?-25:-size-13,18,near?align:'center',tone)
     c.restore()
   }
   function paint(state,plane){
-    if(width!==innerWidth||height!==innerHeight||ratio!==devicePixelRatio||touch!==coarse.matches)resize()
+    if(width!==innerWidth||height!==innerHeight||ratio!==devicePixelRatio||
+      touch!==supportsTouch(coarse)||tiltMode!==document.body?.dataset?.tilt)resize()
     const w=width,h=height,compact=w/h<1.1
     c.setTransform(canvas.width/w,0,0,canvas.height/h,0,0)
     c.clearRect(0,0,w,h)
@@ -681,7 +791,7 @@ export function createHUD(canvas) {
     const k=Math.min(w/920,Math.max(scale,Math.min(.56,h/820)))
     const offset=Math.min(w*.5/k-175,compact?256:chase?394:350)
     if(state.focus?.squad)squad.paint(state.focus,w,h,corner,touch,
-      state.view===4?null:{center:center*h,scale:k,offset:offset*k,compact})
+      state.view===4?null:{center:center*h,scale:k,offset:offset*k,compact},menuBottom)
     clock(inset,Math.max(24,h*.061),corner,state.focus)
     const attitude=instrumentPose(state)
     compass(inset,bottom,side,attitude)
@@ -696,6 +806,7 @@ export function createHUD(canvas) {
         line(0,-25,0,42);stroke(ink,2.7)
         c.restore()
       }
+      arenaWarning(attitude)
       partner(state.focus,sight)
       gunCircle(sight)
       return
@@ -714,15 +825,18 @@ export function createHUD(canvas) {
       }else ladder(forward?attitude:state,forward)
     }
     c.restore()
+    arenaWarning(attitude)
     partner(state.focus,sight)
     gunCircle(sight)
   }
   function update(state,dt,plane,currentPhase,visible=true){
     squad.sync(state.focus?.squad)
+    if(state.elapsed<time)fixes.clear()
     time=state.elapsed??(time+dt)
     distance=state.travelled
     x=state.east
     y=state.south
+    observe(state.focus)
     if(!track.length||time-track[track.length-1].t>=.15){
       track.push({x,y,t:time})
       if(track.length>240)track.shift()

@@ -1,38 +1,55 @@
 import {t} from './i18n.js'
+import {supportsTouch} from './controlSettings.js'
 
-// A multiplayer result belongs to the team. A pilot can be down while the
+// A multiplayer result belongs to the room. A pilot can be down while the
 // round continues. Only the server can declare the winner.
 // Keep a separate tally because contact effects and damage history are pooled.
 export function createMatch(online=null){
   let gun=0,missile=0,result=null,pending=false
-  function confirm(won,cause,pilot){
-    result??=Object.freeze({won,cause,gun,missile,time:pilot.elapsed,damage:Math.round(pilot.damage*100)})
+  function confirm(won,cause,pilot,event){
+    if(result)return
+    const stats={won,cause,gun,missile,time:pilot.elapsed,damage:Math.round(pilot.damage*100)}
+    if(online?.mode==='survival'){
+      // Snapshot the finish before a new lobby or rematch changes any seat.
+      const {winnerSlot,draw}=event
+      const finalPair=draw&&[...online.dead].slice(-2).includes(online.slot)
+      Object.assign(stats,{winnerSlot,draw,finalPair,slot:online.slot})
+    }
+    result=Object.freeze(stats)
   }
   return {
     online,confirm,
     record(weapon){
-      if(result)return
+      if(result||pending)return
       if(weapon==='gun')gun++
       if(weapon==='missile')missile++
     },
     finish(won,cause,pilot){
       if(!online)return confirm(won,cause,pilot)
       // In a simultaneous exchange only the room can settle both screens.
-      if(!won&&!result&&!pending)pending=online.down(cause)
+      if(!won&&!result&&!pending&&online.down(cause)){
+        pending=true
+        // The room owns the result, but a successful surrender immediately
+        // ends this pilot's inputs, even before the next simulation tick.
+        if(cause==='quit')pilot.surrendered=true
+      }
     },
     get result(){return result}
   }
 }
 
 const victories={
+  boundary:'Enemy left the combat area',
   ground:'Enemy hit terrain',water:'Enemy hit water',debris:'Enemy hit debris',
   gun:'Cannon kill',missile:'Missile kill',quit:'Opponent surrendered'
 }
 const losses={
+  boundary:'You left the combat area',
   ground:'You hit terrain',water:'You hit water',debris:'You hit debris',
   gun:'Hit by cannon fire',missile:'Hit by a missile',quit:'You surrendered'
 }
 const causes={
+  boundary:'Left the combat area',
   ground:'Terrain impact',water:'Water impact',gun:'Cannon fire',
   missile:'Missile hit',debris:'Debris strike',quit:'Surrender or disconnect'
 }
@@ -46,28 +63,45 @@ export function describeResult(result){
   return {reason,stats}
 }
 
+export function survivalSummary(result){
+  const {won,draw,winnerSlot,finalPair,cause}=result
+  const title=t(won?'Victory':finalPair?'Draw':'Defeat')
+  const finish=draw?t('The final two pilots went down together.'):
+    t('P{pilot} is the last pilot flying.',{pilot:winnerSlot+1})
+  const description=won||finalPair?finish:t(causes[cause])+'　·　'+finish
+  return {title,description}
+}
+
 const $=id=>document.getElementById(id)
 const side=slot=>slot%2?'RED':'BLUE'
 
-function showQueue(phase,plane,result,lobby){
+function showQueue(phase,plane,result,lobby,gamepad){
   const {room,size,count}=lobby
-  const capacity=size*2,mode=size+':'+size
+  const survival=room?.mode==='survival'||result?.winnerSlot!==undefined||
+    phase==='ended'&&lobby.endedMode==='survival'
+  const capacity=size*2,mode=survival?t('Survival'):size+':'+size
   const assigned=room?.slot>=0
-  const pilot=assigned?side(room.slot)+' '+(1+Math.floor(room.slot/2)):''
-  const team=size>1
+  const slot=result?.slot??room?.slot
+  const pilot=slot>=0?(survival?'P'+(slot+1):side(slot)+' '+(1+Math.floor(slot/2))):''
+  const team=size>1&&!survival
   const hints=$('bindings'),formation=$('formation')
   const queued=phase==='queue'
   $('swapJet').hidden=phase!=='ready'
-  $('leaveMatch').textContent=t(queued||phase==='connecting'||phase==='loading'?'Cancel':'Hangar')
+  $('leaveMatch').textContent=t(phase==='eliminated'?'Leave Room':queued||phase==='connecting'||phase==='loading'?'Cancel':'Hangar')
   let title,description,action
   if(result){
-    title=team?t(result.won?'Team victory':'Team defeat'):t(result.won?'Victory':'Defeat')
     const summary=describeResult(result)
-    description=team?t('Last loss · {cause}',{cause:t(causes[result.cause])}):summary.reason
+    if(survival){
+      ;({title,description}=survivalSummary(result))
+    }else{
+      title=team?t(result.won?'Team victory':'Team defeat'):t(result.won?'Victory':'Defeat')
+      description=team?t('Last loss · {cause}',{cause:t(causes[result.cause])}):summary.reason
+    }
     hints.textContent=summary.stats
-    action=t('Play Again')
+    action=t(lobby.error?'Combat Menu':lobby.custom?'Return to Room':'Play Again')
+    if(lobby.error)description+='　·　'+lobby.error
   }else{
-    const caption=t(team?'{mode} Team Battle':'{mode} Duel',{mode})
+    const caption=survival?mode:t(team?'{mode} Team Battle':'{mode} Duel',{mode})
     const remaining=capacity-count
     const stages={
       ready:[caption,t('Teams form when all {capacity} pilots join. Launch follows in 3 seconds.',{capacity}),t('Find Match')],
@@ -75,19 +109,21 @@ function showQueue(phase,plane,result,lobby){
       connecting:[t('Connecting'),t('Connecting to matchmaking.')],
       queue:[t('{count} / {capacity} pilots',{count,capacity}),remaining===1?
         t('Waiting for one more pilot.'):t('Waiting for {count} more pilots.',{count:remaining})],
-      countdown:[pilot,t('Allies appear in cyan and enemies in orange.')],
-      eliminated:[t('Eliminated'),t('Your flight is over. Wait for the team result.')],
-      ended:[t('Matchmaking ended'),lobby.error,t('Combat Menu')]
+      countdown:[pilot,t(survival?'Every other pilot is a target. Be the last one flying.':'Allies appear in cyan and enemies in orange.')],
+      eliminated:[t('Eliminated'),t(survival?'Wait for the result or leave the room.':'Your flight is over. Wait for the team result.')],
+      ended:[t(survival?'Match ended':'Matchmaking ended'),lobby.error,t('Combat Menu')]
     }
     ;[title,description,action]=stages[phase]
-    hints.textContent=phase==='eliminated'?t('Your teammates can keep flying if you leave now.'):
-      phase==='ended'?t('Choose your team size and aircraft again from the combat menu.'):
-      team?t(matchMedia('(pointer:coarse)').matches?'Tap NEXT to switch targets.':'Press Tab to switch targets.')+
-        ' '+t('Friendly fire is off. The last team flying wins.'):
+    hints.textContent=phase==='eliminated'?t(survival?'You can fly again next round.':'Your teammates can keep flying if you leave now.'):
+      phase==='ended'?(survival?t('Combat Menu')+' → '+t('Browse Rooms'):
+        t('Choose your team size and aircraft again from the combat menu.')):
+      team||survival?(gamepad?t('Press Tab to switch targets.').replace('Tab','R3'):
+        t(supportsTouch()?'Tap NEXT to switch targets.':'Press Tab to switch targets.'))+
+        (survival?'':' '+t('Friendly fire is off. The last team flying wins.')):
         t('Shoot down your opponent first. Hitting land or water ends your flight.')
   }
   const subtitle=phase==='ready'?t('Mountain Lake'):phase==='queue'?t('Finding pilots'):phase==='countdown'?t('Preparing for launch'):pilot
-  $('operation').textContent=[t('Public Match'),phase!=='ready'&&mode,plane,subtitle].filter(Boolean).join('　/　')
+  $('operation').textContent=[lobby.custom?t('Custom Match'):t('Public Match'),phase!=='ready'&&mode,plane,subtitle].filter(Boolean).join('　/　')
   $('outcome').textContent=title
   $('objective').textContent=description
   $('commit').querySelector('span').textContent=action??(phase==='countdown'?lobby.launchLabel:t('Waiting'))
@@ -102,6 +138,10 @@ function showQueue(phase,plane,result,lobby){
       marker.classList.toggle('filled',i<count)
       formation.append(marker)
     }
+  }else if(survival){
+    const line=document.createElement('span')
+    line.textContent=t('{count} / {capacity} alive',{count:capacity-room.dead.size,capacity})
+    formation.append(line)
   }else{
     const mine=room.slot%2
     for(const parity of [mine,1-mine]){
@@ -118,11 +158,14 @@ export function showMatch(phase,plane,rival,round,lobby=null){
   if(phase)document.body.dataset.match=phase
   else delete document.body.dataset.match
   const live=phase==='live',paused=phase==='paused',ready=phase==='ready',loading=phase==='loading'
+  const gamepad=document.body.dataset.gamepad==='connected'
+  const switchPad=document.body.dataset.padLayout==='switch'
   const result=phase==='result'&&round.result
   const combat=$('combat')
   document.body.toggleAttribute('data-online',!!lobby)
   combat.textContent=t(live&&lobby?'Surrender':live?'1v1 Duel':'Combat')
   combat.title=t(live?(lobby?'Press twice to surrender (Esc)':'Pause (Esc)'):'AI and online combat (9)')
+  if(gamepad)combat.title=combat.title.replace('(Esc)',switchPad?'(+)':'(Start)').replace('(9)','(D-pad → A)')
   combat.setAttribute('aria-label',t(live?(lobby?'Surrender online match':'Pause duel'):'Combat'))
   combat.setAttribute('aria-keyshortcuts',live?'Escape':'9')
   const panel=$('duel')
@@ -131,7 +174,7 @@ export function showMatch(phase,plane,rival,round,lobby=null){
   const queued=!!lobby?.size
   $('teamSizes').hidden=!ready||!queued
   $('formation').hidden=true
-  for(const b of $('teamSizes').querySelectorAll('button'))b.setAttribute('aria-pressed',String(Number(b.dataset.size)===lobby?.size))
+  for(const b of $('teamSizes').querySelectorAll('[data-size]'))b.setAttribute('aria-pressed',String(Number(b.dataset.size)===lobby?.size))
   for(const [id,selected] of [['soloMode',!lobby],['publicMode',queued],['onlineMode',!!lobby&&!queued]]){
     $(id).classList.toggle('on',selected)
     $(id).setAttribute('aria-pressed',String(selected))
@@ -140,7 +183,7 @@ export function showMatch(phase,plane,rival,round,lobby=null){
   $('inviteLink').value=phase==='waiting'?lobby.invite:''
   if(panel.hidden)return
   const headline=$('outcome')
-  if(result)panel.dataset.won=String(result.won)
+  if(result)panel.dataset.won=result.finalPair?'draw':String(result.won)
   else delete panel.dataset.won
   if(result&&!queued){
     const {reason,stats}=describeResult(result)
@@ -158,16 +201,19 @@ export function showMatch(phase,plane,rival,round,lobby=null){
   }
   $('swapJet').hidden=loading
   $('swapJet').firstChild.textContent=t(ready?'Switch Jet':paused?'Restart':'Select Jet')+' '
-  $('swapJet').querySelector('kbd').textContent=paused?'L':'G'
+  // Y only changes jets in the briefing. Restart and Select Jet are
+  // separate menu actions, reached by focusing the button before A.
+  $('swapJet').querySelector('kbd').textContent=gamepad?(ready?'Y':'D-pad → A'):paused?'L':'G'
   $('swapJet').setAttribute('aria-keyshortcuts',paused?'L':'G')
   $('swapJet').disabled=$('switch').disabled
+  $('browseRooms').disabled=$('switch').disabled
   $('commit').disabled=loading||$('switch').disabled
   $('commit').querySelector('span').textContent=t(loading?'Preparing':paused?'Resume':result?'Rematch':'Start Duel')
-  $('commit').querySelector('kbd').textContent=result?'L':'Enter'
+  $('commit').querySelector('kbd').textContent=gamepad?'A':result?'L':'Enter'
   $('commit').setAttribute('aria-keyshortcuts',result?'Enter L':'Enter')
   $('commit').querySelector('kbd').hidden=false
   $('leaveMatch').textContent=t(lobby&&!ready?'Leave Room':'Hangar')
-  if(queued)return showQueue(phase,plane,result,lobby)
+  if(queued)return showQueue(phase,plane,result,lobby,gamepad)
   const hints=$('bindings')
   if(lobby){
     $('swapJet').hidden=!ready
@@ -199,11 +245,16 @@ export function showMatch(phase,plane,rival,round,lobby=null){
       return
     }
   }
-  const touch=matchMedia('(pointer:coarse)').matches
-  if(touch){
+  if(!gamepad&&supportsTouch()){
     hints.textContent=t(result?'Try another aircraft in your next match.':'Fire on a red LOCK. Use flares when a missile is within 600 m.')
   }else{
-    const keys=result?[['L','Rematch'],['G','Select Jet'],['Esc','Hangar']]:
+    let keys
+    if(gamepad)keys=result?[['A','Rematch'],['D-pad → A','Select Jet'],['B','Hangar']]:[
+      [switchPad?'LS':'L','Pitch and bank'],[switchPad?'RS':'R','Look around'],
+      [switchPad?'ZR / ZL':'R2 / L2','Boost/brake'],['B','Weapon'],
+      [switchPad?'R':'R1','Fire on lock'],[switchPad?'L':'L1','Cannon'],['X','Flares'],['L3','Gamepad controls']
+    ]
+    else keys=result?[['L','Rematch'],['G','Select Jet'],['Esc','Hangar']]:
       [['S W','Pitch up/down'],['A D','Turn'],['Shift / E','Boost/brake'],['Q','Weapon'],['J','Fire on lock'],['X','Cannon'],['Z','Flares'],['M','Sound'],['H','Help']]
     hints.replaceChildren(...keys.map(([key,label])=>{
       const item=document.createElement('span'),button=document.createElement('kbd')

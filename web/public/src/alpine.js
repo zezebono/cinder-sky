@@ -19,26 +19,64 @@ const sample=(data,x,z)=>{
               lerp(data[south+left],data[south+right],x-ix),z-iz)
 }
 const address=(x,z)=>((Math.floor(z/step+row)&mask)*N+(Math.floor(x/step+N/2)&mask))
+// The relief stores exactly 65,536 possible elevations. Round each colour
+// once with ImageData's clamping rules, then copy all four bytes together.
+export function decodeRelief(rgba,greens){
+  const colours=new Uint8ClampedArray(65536*4)
+  for(let code=0;code<65536;code++){
+    const k=code*4,y=code*.125-128,rim=y>0&&y<14
+    colours[k]=rim?137:49
+    colours[k+1]=rim?255:187
+    colours[k+2]=rim?173:111
+    colours[k+3]=y<0?0:rim?196:52+Math.min(103,y*.115)+(y%240<12?24:0)
+  }
+  const lookup=new Uint32Array(colours.buffer)
+  const map=new Uint32Array(rgba.buffer,rgba.byteOffset,rgba.length/4)
+  const field=new Float32Array(map.length),fir=new Uint8Array(map.length)
+  let peak=0
+  for(let i=0;i<field.length;i++){
+    const k=i*4,code=rgba[k]*256+rgba[k+1],y=code*.125-128
+    field[i]=y
+    peak=Math.max(peak,y)
+    fir[i]=greens[k]
+    map[i]=lookup[code]
+  }
+  return {field,fir,peak}
+}
 function sampler(dem,biome){
   const canvas=document.createElement('canvas')
   canvas.width=canvas.height=N
   const ctx=canvas.getContext('2d',{willReadFrequently:true})
   ctx.drawImage(biome,0,0,N,N)
   const greens=ctx.getImageData(0,0,N,N).data
-  ctx.drawImage(dem,0,0)
-  const bitmap=ctx.getImageData(0,0,N,N),rgba=bitmap.data
-  const field=new Float32Array(N*N),fir=new Uint8Array(N*N)
-  for(let i=0;i<field.length;i++){
-    const k=i*4, y=field[i]=(rgba[k]*256+rgba[k+1])*.125-128
-    fir[i]=greens[k]
-    const rim=y>0&&y<14
-    rgba[k]=rim?137:49
-    rgba[k+1]=rim?255:187
-    rgba[k+2]=rim?173:111
-    rgba[k+3]=y<0?0:rim?196:52+Math.min(103,y*.115)+(y%240<12?24:0)
-  }
+  // decodeRelief repaints its input for the radar. Keep GPU elevation bytes intact.
+  if(!dem.data)ctx.drawImage(dem,0,0)
+  const bitmap=dem.data?new ImageData(new Uint8ClampedArray(dem.data),N,N):ctx.getImageData(0,0,N,N)
+  const {field,fir,peak}=decodeRelief(bitmap.data,greens)
   ctx.putImageData(bitmap,0,0)
+  const ground=terrainGround(field,peak)
+  const forestAt=(x,z)=>fir[address(x,z)]/255
+  function drawMap(c,east,south,scale){
+    const repeat=span*scale,px=((east+span*.5)%span+span)%span*scale
+    const py=((south+row*step)%span+span)%span*scale
+    for(let y=-py+Math.floor((py-252)/repeat)*repeat;y<252;y+=repeat)
+      for(let x=-px+Math.floor((px-252)/repeat)*repeat;x<252;x+=repeat)
+        c.drawImage(canvas,x,y,repeat,repeat)
+  }
+  return {field,ground,forestAt,drawMap}
+}
+
+// Keep opposite traversal directions in agreement at tangencies. This
+// allowance is in metres, far below one 0.125 m height increment.
+const sightEpsilon=1e-7
+export function terrainGround(field,peak=Infinity){
   const ground=(x,z)=>sample(field,x/step+N/2-.5,z/step+row-.5)
+  ground.screened=(s,dx,dy,dz)=>{
+    if(!Number.isFinite(s.east+s.altitude+s.south+dx+dy+dz))return true
+    if(Math.min(s.altitude,s.altitude+dy)>peak+sightEpsilon)return false
+    return ridgeBetween(field,s.east/step+N/2-.5,s.altitude,s.south/step+row-.5,
+      dx/step,dy,dz/step)
+  }
   // Maximum of all bilinear cells crossed by a swept hull. Even the
   // highest interpolated point cannot exceed the highest cell corner.
   ground.ceiling=(x,z,r)=>{
@@ -51,15 +89,44 @@ function sampler(dem,biome){
     }
     return top
   }
-  const forestAt=(x,z)=>fir[address(x,z)]/255
-  function drawMap(c,east,south,scale){
-    const repeat=span*scale,px=((east+span*.5)%span+span)%span*scale
-    const py=((south+row*step)%span+span)%span*scale
-    for(let y=-py+Math.floor((py-252)/repeat)*repeat;y<252;y+=repeat)
-      for(let x=-px+Math.floor((px-252)/repeat)*repeat;x<252;x+=repeat)
-        c.drawImage(canvas,x,y,repeat,repeat)
+  return ground
+}
+
+// Traverse grid boundaries, including narrow peaks between the old sample
+// positions. Height is bilinear in the cell, so along a line the difference
+// between the surface and the sightline is a quadratic. Its maximum is at
+// a boundary or at the single interior crest of a concave parabola.
+function ridgeBetween(field,x,y,z,dx,dy,dz){
+  let ix=Math.floor(x),iz=Math.floor(z)
+  const sx=Math.sign(dx),sz=Math.sign(dz)
+  const edgeX=dx>0?1:0,edgeZ=dz>0?1:0
+  let t=0
+  while(t<1){
+    const tx=dx?(ix+edgeX-x)/dx:Infinity
+    const tz=dz?(iz+edgeZ-z)/dz:Infinity
+    const end=Math.min(1,tx,tz)
+    const left=ix&mask,right=(ix+1)&mask,north=(iz&mask)*N,south=((iz+1)&mask)*N
+    const a=field[north+left],b=field[north+right],c=field[south+left],d=field[south+right]
+    const altitude=y+t*dy
+    if(end>t&&Math.max(a,b,c,d)>=Math.min(altitude,y+end*dy)-sightEpsilon){
+      const u=x-ix+t*dx,v=z-iz+t*dz,dt=end-t
+      const cross=a-b-c+d
+      const h=a-altitude+(b-a)*u+(c-a)*v+cross*u*v
+      const slope=(b-a+cross*v)*dx+(c-a+cross*u)*dz-dy
+      const curve=cross*dx*dz
+      const last=h+dt*(slope+dt*curve)
+      // A point touching the terrain only at either aircraft belongs to
+      // collision handling. A tangent inside the segment does occlude.
+      if(h>=(t>1e-10?-sightEpsilon:sightEpsilon)||
+         last>=(end<1-1e-10?-sightEpsilon:sightEpsilon))return true
+      if(curve<0&&slope>0&&slope+2*curve*dt<0&&h-slope*slope/(4*curve)>=-sightEpsilon)return true
+      if(h===0&&slope===0&&curve===0)return true
+    }
+    if(end===tx)ix+=sx
+    if(end===tz)iz+=sz
+    t=end
   }
-  return {field,ground,forestAt,drawMap}
+  return false
 }
 
 // A light-space sweep from the previous skyline, computed only on a weather
@@ -84,17 +151,26 @@ function shadows(field){
     const delta=lateral>0?1:-1,amount=Math.abs(lateral)
     const fall=step*sun.y/Math.abs(axis)
     let a=new Float32Array(N),b=new Float32Array(N)
+    // Equivalent to max(0, round(x)) for these 8- and 16-bit channels.
+    const quantize=x=>x>=.5?(x+.5)|0:0
+    const stride=swap?N:1
     for(let j=-N;j<N;j++){
       const v=(dir>0?j:-1-j)&mask
-      for(let i=0;i<N;i++){
-        const k=swap?i*N+v:v*N+i
-        const h=lerp(a[i],a[(i+delta)&mask],amount)-fall
-        const base=Math.max(0,field[k])
-        b[i]=Math.max(base,h)
-        if(j>=0){
+      let k=swap?v:v*N
+      // The first lap only seeds the horizon across the tile boundary.
+      if(j<0){
+        for(let i=0;i<N;i++,k+=stride){
+          const h=lerp(a[i],a[(i+delta)&mask],amount)-fall
+          b[i]=Math.max(0,field[k],h)
+        }
+      }else{
+        for(let i=0;i<N;i++,k+=stride){
+          const h=lerp(a[i],a[(i+delta)&mask],amount)-fall
+          const base=Math.max(0,field[k])
+          b[i]=Math.max(base,h)
           heights[k]=h
-          const code=Math.max(0,Math.round(h*8))
-          pixels[4*k]=Math.round(255*(1-smoothstep(h-base,.38,9)))
+          const code=quantize(h*8)
+          pixels[4*k]=quantize(255*(1-smoothstep(h-base,.38,9)))
           pixels[4*k+1]=code>>8
           pixels[4*k+2]=code&255
           pixels[4*k+3]=255
@@ -131,9 +207,38 @@ function rings(){
   return geometry
 }
 
+async function packedRelief(){
+  const response=await fetch(asset('./alpine/relief-packed.bin'))
+  if(!response.ok)throw Error('Terrain HTTP '+response.status)
+  const stream=response.body.pipeThrough(new DecompressionStream('gzip'))
+  const bytes=new Uint8Array(await new Response(stream).arrayBuffer())
+  const count=N*N
+  if(bytes.length!==4+2*count||String.fromCharCode(...bytes.subarray(0,4))!=='DEM1')
+    throw Error('Invalid terrain data')
+  // Invert pack_terrain.py. Accumulate the vertical difference across each
+  // row, then add it to the previous row. RG holds the full 16-bit elevation.
+  const rgba=new Uint8Array(count*4),above=new Uint16Array(N)
+  for(let y=0,i=0;y<N;y++){
+    let vertical=0
+    for(let x=0;x<N;x++,i++){
+      const code=bytes[4+i]|bytes[4+count+i]<<8
+      vertical+=(code>>>1)^-(code&1)
+      const value=above[x]=(above[x]+vertical)&65535
+      rgba[i*4]=value>>>8
+      rgba[i*4+1]=value&255
+      rgba[i*4+3]=255
+    }
+  }
+  const dem=new T.DataTexture(rgba,N,N,T.RGBAFormat)
+  dem.needsUpdate=true
+  return dem
+}
 export function terrainFiles(){
   const loader=new T.TextureLoader()
-  return Promise.all(['relief.png','biome.webp','grain.webp'].map(s=>loader.loadAsync(asset('./alpine/'+s))))
+  const load=name=>loader.loadAsync(asset('./alpine/'+name))
+  const fallback=()=>load('relief.png')
+  const packed=document.documentElement.hasAttribute('data-packed')&&typeof DecompressionStream!=='undefined'
+  return Promise.all([packed?packedRelief().catch(fallback):fallback(),load('biome.webp'),load('grain.webp')])
 }
 export async function alpine(renderer,camera,sun,clouds,files=terrainFiles()){
   const [dem,biome,grain]=await files

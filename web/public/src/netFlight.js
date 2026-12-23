@@ -6,6 +6,7 @@ import {createFlight} from './flight.js'
 import {spawnDuelRival} from './duelPilot.js'
 import {passArt} from './passArt.js'
 import {createFestival} from './festival.js'
+import {shotTerrain,effectMaterial} from './shotTerrain.js'
 
 const vec=()=>new T.Vector3()
 const wrap=x=>Math.atan2(Math.sin(x),Math.cos(x))
@@ -19,6 +20,7 @@ const bounds={
   separation:2,damage:1,lock:1
 }
 const keys=Object.keys(bounds)
+export const staleAfter=.5
 // Optional appearance fields never participate in flight or impact handling.
 const engines=['engineL','engineR']
 const engineLevel=x=>inRange(x,0,1)&&x>0?x:0
@@ -47,6 +49,7 @@ export function createNetFlight(link,pilot,ground,remote=null){
     rival=host?other:lead
   }
   let n=0,last=0,pose=null,age=0,sendIn=null,missile=null
+  let reconnect=false,rebased=false
   const engineVisual={engineL:0,engineR:0}
   const events=[],velocity=vec().set(0,0,-rival.speed*Math.cos(rival.heading)),guns=[]
   function send(type,fields){link.send({type,n:++n,...fields})}
@@ -96,43 +99,59 @@ export function createNetFlight(link,pilot,ground,remote=null){
       normal:at.normal.toArray(),direction:at.direction.toArray()})
   }
   function flare(offset){send('flare',{offset:offset.toArray()})}
+  // Squads validate one packet at a time to retain the server's ordering
+  // across shooters. A private duel drains its single peer in one batch.
+  function accept(m){
+    if(!Number.isSafeInteger(m?.n)||m.n<=last)return false
+    switch(m.type){
+      case 'pose':
+        if(!validPose(m))return false
+        // Several snapshots can arrive in one frame. Keep the discontinuity
+        // until advance() has applied the newest valid one.
+        if(age>staleAfter)reconnect=true
+        pose=m.pose
+        // Every pose is a full snapshot, also for legacy peers. Reuse one
+        // object per remote jet so a continuing fire keeps its source ID.
+        for(const key of engines)engineVisual[key]=engineLevel(pose[key])
+        rival.engineVisual=engineVisual.engineL||engineVisual.engineR?engineVisual:null
+        age=0
+        const course=pose.heading+pose.slip,flat=pose.speed*Math.cos(pose.pathAngle)
+        velocity.set(-flat*Math.sin(course),pose.speed*Math.sin(pose.pathAngle),-flat*Math.cos(course))
+        break
+      case 'hit':
+        if(!validHit(m))return false
+        break
+      case 'flare':
+        if(!triple(m.offset,15))return false
+        break
+      case 'launch':
+        if(!validRound(m.missile))return false
+        break
+      case 'intercept':
+        if(!triple(m.p,4000000)||!['terrain','passed','flare'].includes(m.status)||
+          !Number.isInteger(m.index)||!inRange(m.index,-1,5))return false
+        break
+      default:return false
+    }
+    last=m.n
+    return true
+  }
   function poll(){
     events.length=0
-    for(const m of link.inbox.splice(0)){
-      if(!Number.isSafeInteger(m?.n)||m.n<=last)continue
-      switch(m.type){
-        case 'pose':
-          if(!validPose(m))continue
-          pose=m.pose
-          // Every pose is a full snapshot, also for legacy peers. Reuse one
-          // object per remote jet so a continuing fire keeps its source ID.
-          for(const key of engines)engineVisual[key]=engineLevel(pose[key])
-          rival.engineVisual=engineVisual.engineL||engineVisual.engineR?engineVisual:null
-          age=0
-          const course=pose.heading+pose.slip,flat=pose.speed*Math.cos(pose.pathAngle)
-          velocity.set(-flat*Math.sin(course),pose.speed*Math.sin(pose.pathAngle),-flat*Math.cos(course))
-          break
-        case 'hit':
-          if(!validHit(m))continue
-          break
-        case 'flare':
-          if(!triple(m.offset,15))continue
-          break
-        case 'launch':
-          if(!validRound(m.missile))continue
-          break
-        case 'intercept':
-          if(!triple(m.p,4000000)||!['terrain','passed','flare'].includes(m.status)||
-            !Number.isInteger(m.index)||!inRange(m.index,-1,5))continue
-          break
-        default:continue
-      }
-      last=m.n
-      events.push(m)
-    }
+    for(const m of link.inbox.splice(0))if(accept(m))events.push(m)
     return events
   }
+  function expire(){
+    // Do not interpolate across time spent away from the simulation.
+    // Preserve sequence numbers and any missile we already launched.
+    pose=null
+    age=Infinity
+    sendIn=0
+    guns.length=0
+  }
   function advance(dt,cue,final=false){
+    rebased=reconnect
+    reconnect=false
     age+=dt
     cue.vx=velocity.x;cue.vy=velocity.y;cue.vz=velocity.z
     if(!pose)return
@@ -142,6 +161,9 @@ export function createNetFlight(link,pilot,ground,remote=null){
     const k=final?1:-Math.expm1(-dt*22)
     for(const key of keys){
       if(key==='lock')continue
+      // A stale pose has already left the map. Easing from that old point
+      // can briefly reveal a pilot who has since moved behind a ridge.
+      if(rebased){rival[key]=pose[key];continue}
       const axis=key==='east'?'x':key==='altitude'?'y':key==='south'?'z':null
       if(axis){
         const v=velocity[axis]
@@ -153,8 +175,8 @@ export function createNetFlight(link,pilot,ground,remote=null){
     }
     cue.damage=rival.damage
   }
-  return {rival,poll,advance,capture,transmit,launch,move,finish,hit,flare,
-    get lock(){return pose&&age<.5?pose.lock:0},get stale(){return age>.5}}
+  return {rival,accept,poll,advance,expire,capture,transmit,launch,move,finish,hit,flare,
+    get lock(){return pose&&age<staleAfter?pose.lock:0},get stale(){return age>staleAfter},get rebased(){return rebased}}
 }
 
 // Replay impacts through the original player skin, collision and damage
@@ -167,25 +189,58 @@ export function decodeHit(m,shell){
   return point
 }
 
+// A pilot hears a single lock alarm regardless of how many jets are
+// painting them. Its timer and loss message belong to the whole flight.
+export function createLockWarning(sound){
+  let paint=0,stop,loss=0
+  function clearAlert(){
+    if(typeof stop==='function')stop()
+    stop=null
+    paint=0
+  }
+  function alert(dt,cue,lock,state,partner,masked){
+    const p=partner.position
+    const nose=state.nose??state.pitch
+    cue.onTail=lock>0&&(p.x*Math.sin(state.heading)+p.z*Math.cos(state.heading))*Math.cos(nose)-
+      p.y*Math.sin(nose)>.61*cue.distance
+    loss=Math.max(0,loss-dt)
+    if(cue.enemyLock==='locked'&&lock<1){
+      loss=1.2
+      cue.enemyReason=masked?'terrain':''
+    }
+    cue.enemyProgress=lock
+    cue.enemyLock=lock===1?'locked':lock?'acquiring':loss?'lost':'search'
+    if(cue.enemyLock!=='lost')cue.enemyReason=''
+    paint-=dt
+    if(lock===1&&paint<=0){
+      stop=sound('painted')
+      paint=.88
+    }else if(lock<1)clearAlert()
+  }
+  function reset(){clearAlert();loss=0}
+  return {alert,reset}
+}
+
 // Reused across rematches. Tracers and the inbound missile are visual only:
 // a network correction must never produce an extra collision or damage.
-export function createNetArt(scene,camera,sound,ground){
-  const trail=passArt(scene,camera)
-  const mount={quaternion:new T.Quaternion()},flare=createFestival(scene,mount,camera)
+export function createNetArt(scene,camera,sound,ground,terrainDepth){
+  const trail=passArt(scene,camera,terrainDepth)
+  const mount={quaternion:new T.Quaternion()},flare=createFestival(scene,mount,camera,terrainDepth)
   const offset=vec(),origin=vec(),stars=flare.stars.map(()=>null)
   const tracers=new T.InstancedMesh(new T.SphereGeometry(1,6,4),
-    new T.MeshBasicMaterial({color:0xffd48a,transparent:true,opacity:.94,depthWrite:false,
-      blending:T.AdditiveBlending,toneMapped:false}),20)
+    effectMaterial({color:0xffd48a,transparent:true,opacity:.94,depthWrite:false,
+      blending:T.AdditiveBlending,toneMapped:false},terrainDepth),20)
   tracers.frustumCulled=false
   tracers.name='Remote gunfire'
   scene.add(tracers)
   const marker=new T.Object3D(),along=vec().set(0,0,1),shots=[]
   const position=vec(),direction=vec(),goal=vec(),velocity=vec(),relative=vec(),shot={position,direction,age:0}
-  let flying,beep,paint,stop,loss,approach,silence
+  const trace=shotTerrain()
+  const lockWarning=createLockWarning(sound)
+  let flying,beep,approach,silence
   function reset(){
-    if(typeof stop==='function')stop()
-    stop=null
-    loss=beep=paint=silence=0
+    lockWarning.reset()
+    beep=silence=0
     flying=approach=false
     tracers.visible=false
     shots.length=0
@@ -194,26 +249,6 @@ export function createNetArt(scene,camera,sound,ground){
     stars.fill(null)
   }
   reset()
-  function alert(dt,cue,lock,state,partner){
-    const p=partner.position
-    const nose=state.nose??state.pitch
-    cue.onTail=lock>0&&(p.x*Math.sin(state.heading)+p.z*Math.cos(state.heading))*Math.cos(nose)-
-      p.y*Math.sin(nose)>.61*cue.distance
-    loss=Math.max(0,loss-dt)
-    if(cue.enemyLock==='locked'&&lock<1)loss=1.2
-    cue.enemyProgress=lock
-    cue.enemyLock=lock===1?'locked':lock?'acquiring':loss?'lost':'search'
-    cue.enemyReason=cue.covered?'terrain':''
-    paint-=dt
-    if(lock===1&&paint<=0){
-      stop=sound('painted')
-      paint=.88
-    }else if(lock<1){
-      if(typeof stop==='function')stop()
-      stop=null
-      paint=0
-    }
-  }
   function end(ui,status){
     flying=false
     Object.assign(ui,{active:false,seeking:false,status,time:null,hold:1.3})
@@ -225,8 +260,8 @@ export function createNetArt(scene,camera,sound,ground){
     for(const m of events){
       if(m.type==='flare'){
         offset.fromArray(m.offset)
-        flare.emit(origin.copy(offset).applyQuaternion(mount.quaternion).add(partner.position))
-        sound('flare')
+        flare.emit(origin.copy(offset).applyQuaternion(mount.quaternion).add(partner.position),partner.visible)
+        if(partner.visible)sound('flare')
       }
       if(m.type==='intercept'){
         end(ui,m.status)
@@ -238,8 +273,9 @@ export function createNetArt(scene,camera,sound,ground){
       if(m.type==='pose')for(const g of m.guns){
         if(shots.length>=20)break
         const p=local(vec(),state,g.p)
-        shots.push({p,v:vec().fromArray(g.v),age:0})
-        sound('hostileGun',p.x*Math.cos(state.heading)-p.z*Math.sin(state.heading),p.length())
+        if(partner.visible)sound('hostileGun',p.x*Math.cos(state.heading)-p.z*Math.sin(state.heading),p.length())
+        // The received point is already relative to the current frame.
+        shots.push({p:p.add(state.motion),v:vec().fromArray(g.v),age:0})
       }
       if(!m.missile){
         if(flying)end(ui,'expired')
@@ -258,13 +294,14 @@ export function createNetArt(scene,camera,sound,ground){
       }
       ui.seeking=m.missile.seeking===true
     }
-    flare.step(dt,state.motion,origin.copy(offset).applyQuaternion(mount.quaternion).add(partner.position),0)
+    flare.step(dt,state.motion,origin.copy(offset).applyQuaternion(mount.quaternion).add(partner.position),0,partner.visible)
     for(const [i,star] of flare.stars.entries())stars[i]=star.live?star.p:null
     tracers.count=0
     for(let i=shots.length-1;i>=0;i--){
       const {p,v}=shots[i]
+      trace.begin(state,p)
       p.addScaledVector(v,dt).sub(state.motion)
-      if((shots[i].age+=dt)>.83||p.y+state.altitude<=Math.max(0,ground(p.x+state.east,p.z+state.south))){
+      if((shots[i].age+=dt)>.83||trace.impact(ground,p)<=1){
         shots.splice(i,1)
         continue
       }
@@ -302,5 +339,5 @@ export function createNetArt(scene,camera,sound,ground){
     trail.update(dt,state,flying?shot:null)
     return flying||shots.length>0
   }
-  return {reset,alert,update,stars,snuff(i){if(flare.stars[i])flare.stars[i].spent=true}}
+  return {reset,alert:lockWarning.alert,update,stars,snuff(i){if(flare.stars[i])flare.stars[i].spent=true}}
 }

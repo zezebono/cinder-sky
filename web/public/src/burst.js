@@ -2,6 +2,7 @@
 // Each light keeps its own world direction when the player banks away.
 import * as T from 'three'
 import {createGunSight} from './gunSight.js'
+import {shotTerrain,effectMaterial} from './shotTerrain.js'
 
 const capacity=900, period=1/18, lifetime=.83, speed=860
 const vector=()=>new T.Vector3()
@@ -9,7 +10,7 @@ const sat=x=>Math.min(1,Math.max(0,x))
 
 // One dynamic batch for hot cores, tapered tails, flare and splash flecks.
 // Vertex alpha lets an individual pulse die away without changing materials.
-function ribbons(scene){
+function ribbons(scene,terrainDepth){
   const max=384
   const geo=new T.BufferGeometry()
   const attribute=(name,n)=>{
@@ -34,8 +35,8 @@ function ribbons(scene){
   const map=new T.DataTexture(data,64,64)
   map.magFilter=map.minFilter=T.LinearFilter
   map.needsUpdate=true
-  const material=new T.MeshBasicMaterial({vertexColors:true,map,transparent:true,
-    blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide,fog:false,toneMapped:false})
+  const material=effectMaterial({vertexColors:true,map,transparent:true,
+    blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide,fog:false,toneMapped:false},terrainDepth)
   material.forceSinglePass=true
   const mesh=new T.Mesh(geo,material)
   mesh.name='Arcade trails'
@@ -70,27 +71,34 @@ function ribbons(scene){
 
 export function createBurst(app,onShot,onOpen){
   const {scene,craft,camera,ground}=app
-  const stock=[capacity,capacity],held=new Set()
-  const pool=Array.from({length:32},()=>({age:2,last:vector(),point:vector(),dir:vector(),hit:false}))
-  const {quad,finish}=ribbons(scene)
+  const stock=[capacity,capacity],held=new Set(),queued=new Set()
+  const pool=Array.from({length:32},()=>({age:2,last:vector(),point:vector(),cursor:vector(),dir:vector(),hit:false}))
+  const trace=shotTerrain()
+  const {quad,finish}=ribbons(scene,app.terrainDepth)
   const center=vector(),normal=vector(),line=vector(),tail=vector(),head=vector()
   const right=vector(),up=vector(),origin=vector(),start=vector(),end=vector()
   const updateSight=createGunSight(speed,lifetime),aim=vector()
   const fire=[1,.32,.048],hot=[1,.91,.62],mist=[.66,.84,1],sand=[.89,.56,.31]
   const reduced=matchMedia('(prefers-reduced-motion: reduce)')
-  let open=false,queued=false,cool=0,glow=0,slot=0,seed=913
+  let open=false,cool=0,glow=0,slot=0,seed=913
   function random(){
     seed=(Math.imul(seed,1664525)+1013904223)>>>0
     return seed/4294967296
   }
   function press(id){
-    if(!held.size)queued=true
+    // Overlapping taps share one opening shot. Remember their sources so
+    // disconnecting a controller cannot erase a keyboard or touch tap.
+    if(!held.size||queued.size)queued.add(id)
     held.add(id)
   }
   function release(id){held.delete(id)}
+  function cancel(id){
+    held.delete(id)
+    queued.delete(id)
+  }
   function stop(){
     held.clear()
-    queued=false
+    queued.clear()
   }
   function reset(refill=true){
     stop()
@@ -158,14 +166,17 @@ export function createBurst(app,onShot,onOpen){
       }
       if(p.age>=lifetime){p.age=2;continue}
       p.swept=true
-      const steps=Math.max(1,Math.ceil(dt*90))
-      for(let j=0;j<steps;j++){
-        p.point.addScaledVector(p.dir,dt*speed/steps)
+      // Keep the original time scale for the encounter's moving-mesh
+      // substeps. Only the rendered endpoint stops at the surface.
+      p.cursor.copy(p.last)
+      p.travel=dt*speed
+      p.point.addScaledVector(p.dir,p.travel)
+      trace.begin(state,p.last,motion)
+      p.impactAt=trace.impact(ground,p.point)
+      if(p.impactAt<=1){
+        p.point.lerpVectors(trace.from,p.point,p.impactAt)
         const surface=ground(state.east+p.point.x,state.south+p.point.z)
-        if(state.altitude+p.point.y>Math.max(surface,0))continue
-        p.point.y=Math.max(surface,0)-state.altitude
         p.hit=true;p.water=surface<=0;p.age=0
-        break
       }
     }
     state.burst={traces:pool,glow}
@@ -174,6 +185,7 @@ export function createBurst(app,onShot,onOpen){
   // rival. Calculate the sight before spawning any new pulses.
   function step(state,dt,plane,motion){
     if(!state.flight)return
+    if(state.surrendered||state.boundary?.expired)stop()
     // Standalone simulations supply motion here. The live game advances
     // separately so the encounter can resolve collisions between stages.
     if(motion)advance(state,dt,motion)
@@ -185,7 +197,7 @@ export function createBurst(app,onShot,onOpen){
     cool-=dt
     // Latch taps that begin and end between frames. A held key uses only
     // simulation time, independent of host keyboard auto-repeat.
-    const requested=!state.integrity?.down&&stock[plane]>0&&(queued||held.size>0)
+    const requested=!state.integrity?.down&&stock[plane]>0&&(queued.size>0||held.size>0)
     if(prism&&requested&&!open)onOpen?.()
     open=requested||glow>0
     const ready=!prism||prism.animate(open,dt)
@@ -198,14 +210,14 @@ export function createBurst(app,onShot,onOpen){
     camera.updateMatrixWorld()
     b.cue=updateSight(state,origin,craft.quaternion,camera,dt,aim)
     if(requested&&ready){
-      if(queued)cool=0
+      if(queued.size)cool=0
       while(cool<=0&&stock[plane]){
         emit(state,plane)
         cool+=period
         if(!held.size)break
       }
     }else cool=Math.max(0,cool)
-    if(ready||!stock[plane])queued=false
+    if(queued.size&&(ready||!stock[plane]))queued.clear()
     b.remaining=stock[plane]
     b.firing=ready&&held.size>0&&stock[plane]>0&&!state.integrity?.down
     b.glow=glow
@@ -253,5 +265,5 @@ export function createBurst(app,onShot,onOpen){
     }
     finish()
   }
-  return {press,release,stop,reset,advance,step}
+  return {press,release,cancel,stop,reset,advance,step}
 }

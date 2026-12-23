@@ -76,9 +76,21 @@ function output(source,side,cuts,bindings){
 }
 
 export function sliceGeometry(geometry,distance,center=0,bindings=false,rest=null){
+  return splitSurface(geometry,distance,center,bindings,rest,true)
+}
+
+// A puncture keeps the surrounding sheet and the contour, never the plug.
+export function sliceOpening(geometry,distance){
+  return splitSurface(geometry,distance,0,false,null,false)
+}
+
+function splitSurface(geometry,distance,center,bindings,rest,both){
+  function result(positive,negative,edges=[]){
+    return both?{positive,negative,edges}:{positive,edges}
+  }
   const p=geometry.attributes.position,index=geometry.index?.array
-  const count=p.count,size=index?.length??count,edges=[]
-  if(!size)return {positive:null,negative:null,edges}
+  const count=p.count,size=index?.length??count
+  if(!size)return result(null,null)
   const field=new Float64Array(count)
   let pos=false,neg=false
   for(let i=0;i<count;i++){
@@ -90,13 +102,15 @@ export function sliceGeometry(geometry,distance,center=0,bindings=false,rest=nul
     if(field[i]>0)pos=true
     if(field[i]<0)neg=true
   }
-  if(!neg)return {positive:geometry,negative:null,edges}
-  if(!pos)return {positive:null,negative:geometry,edges}
+  if(!neg)return result(geometry,null)
+  if(!pos)return result(null,geometry)
 
   // A triangle clips to at most two triangles on either side. IDs >=
   // count address the small shared contour table until final compaction.
-  const plus=half(size),minus=half(size)
-  const cuts=[],split=new Map(),onPlane=new Map(),vertices=new Map()
+  const plus=half(size),minus=both?half(size):null
+  const edges=[],cuts=[],split=new Map(),onPlane=new Map(),vertices=new Map()
+  // Unused vertices and collapsed faces alone cannot make a real cut.
+  let hasNegative=false
   const key=(a,b)=>a<b?a*count+b:b*count+a
   function intersection(a,b){
     const k=key(a,b)
@@ -129,14 +143,15 @@ export function sliceGeometry(geometry,distance,center=0,bindings=false,rest=nul
   // adjacent faces are on opposite sides. Tangent contacts leave no rim.
   function zeroEdge(a,b,side){
     const k=key(a,b),prev=onPlane.get(k)
-    if(!prev)onPlane.set(k,side)
+    // A discarded negative face still contributes its edge orientation.
+    if(prev===undefined)onPlane.set(k,side)
     else if(prev!==side&&prev!==true){
       if(side===plus)segment(a,b)
       else segment(b,a)
       onPlane.set(k,true)
     }
   }
-  const ids=new Uint32Array(3),hi=new Uint32Array(4),lo=new Uint32Array(4)
+  const ids=new Uint32Array(3),hi=new Uint32Array(4),lo=both?new Uint32Array(4):null
   const origin=new Vector3(),ab=new Vector3(),ac=new Vector3()
   function clip(start,end){
     for(let i=start;i<end;i+=3){
@@ -145,7 +160,8 @@ export function sliceGeometry(geometry,distance,center=0,bindings=false,rest=nul
       const x=field[a],y=field[b],z=field[c]
       if(x>=0&&y>=0&&z>=0||x<=0&&y<=0&&z<=0){
         const side=x<0||y<0||z<0?minus:plus
-        tri(side,a,b,c)
+        if(side===minus)hasNegative=true
+        if(side)tri(side,a,b,c)
         if(x===0&&y===0)zeroEdge(a,b,side)
         if(y===0&&z===0)zeroEdge(b,c,side)
         if(z===0&&x===0)zeroEdge(c,a,side)
@@ -162,31 +178,36 @@ export function sliceGeometry(geometry,distance,center=0,bindings=false,rest=nul
       for(let k=0;k<3;k++){
         const u=ids[k],v=ids[(k+1)%3],du=field[u],dv=field[v]
         if(du>=0)hi[h++]=u
-        if(du<=0)lo[l++]=u
+        if(lo&&du<=0)lo[l++]=u
         if(du===0){
           if(dv<0)from=u
           else to=u
         }else if(du*dv<0){
           const mid=intersection(u,v)
-          hi[h++]=mid;lo[l++]=mid
+          hi[h++]=mid
+          if(lo)lo[l++]=mid
           if(du>0)from=mid
           else to=mid
         }
       }
-      tri(plus,hi[0],hi[1],hi[2]);tri(minus,lo[0],lo[1],lo[2])
+      tri(plus,hi[0],hi[1],hi[2])
       if(h===4)tri(plus,hi[0],hi[2],hi[3])
-      if(l===4)tri(minus,lo[0],lo[2],lo[3])
+      hasNegative=true
+      if(minus){
+        tri(minus,lo[0],lo[1],lo[2])
+        if(l===4)tri(minus,lo[0],lo[2],lo[3])
+      }
       segment(from,to)
     }
   }
   if(geometry.groups.length){
     for(const group of geometry.groups){
-      const {start,count,materialIndex}=group,a=plus.size,b=minus.size
+      const {start,count,materialIndex}=group,a=plus.size,b=minus?.size
       clip(start,start+count)
       if(plus.size>a)plus.groups.push({start:a,count:plus.size-a,materialIndex})
-      if(minus.size>b)minus.groups.push({start:b,count:minus.size-b,materialIndex})
+      if(minus&&minus.size>b)minus.groups.push({start:b,count:minus.size-b,materialIndex})
     }
   }else clip(0,size)
-  if(!plus.size||!minus.size)return {positive:plus.size?geometry:null,negative:minus.size?geometry:null,edges:[]}
-  return {positive:output(geometry,plus,cuts,bindings),negative:output(geometry,minus,cuts,bindings),edges}
+  if(!plus.size||!hasNegative)return result(plus.size?geometry:null,hasNegative?geometry:null)
+  return result(output(geometry,plus,cuts,bindings),minus&&output(geometry,minus,cuts,bindings),edges)
 }

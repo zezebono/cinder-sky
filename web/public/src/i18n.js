@@ -1,9 +1,12 @@
 // English is the source language. Only trusted local catalogs supply translations.
 import {koGame} from './ko-game.js'
 import {koMatch} from './ko-match.js'
+import {koRooms} from './ko-rooms.js'
+import {koControls} from './ko-controls.js'
+import {koTilt} from './ko-tilt.js'
 import {koStudio} from './ko-studio.js'
 
-const ko={...koStudio,...koMatch,...koGame}
+const ko={...koStudio,...koMatch,...koGame,...koRooms,...koControls,...koTilt}
 const preference='cinder-sky.language'
 const valid=value=>value==='en'||value==='ko'
 export function preferredLanguage(override,saved,browser){

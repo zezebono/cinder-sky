@@ -11,9 +11,41 @@ const {GLTFLoader}=await import('../public/vendor/loaders/GLTFLoader.js')
 const {createFall}=await import('../public/src/fall.js')
 const {splitAirframe}=await import('../public/src/panels.js')
 const {disposeCreases}=await import('../public/src/buckle.js')
-const {metalSurface,proxyScale,reimpact}=await import('../public/src/reimpact.js')
+const {compact,metalSurface,proxyScale,reimpact}=await import('../public/src/reimpact.js')
 const v=(...a)=>new T.Vector3(...a)
 const base=82,ground=()=>base,rad=Math.PI/180
+
+test('compact preserves panel IDs, normalized colors and strided UVs without sharing mutable arrays',()=>{
+  const source=new T.BufferGeometry()
+  source.setAttribute('position',new T.Float32BufferAttribute([
+    0,1,2, 3,4,5, 6,7,8, 9,10,11
+  ],3))
+  source.setAttribute('color',new T.Uint16BufferAttribute([
+    0,65535,1,2, 256,32767,65534,512, 9,17,25,33, 13,27,41,55
+  ],4,true))
+  const uv=new T.InterleavedBuffer(new Float32Array([99,0,1,99,2,3,99,4,5,99,6,7]),3)
+  source.setAttribute('uv',new T.InterleavedBufferAttribute(uv,2,1))
+  source.setIndex([3,0,2,2,0,3])
+  source.addGroup(0,6,2)
+  source.userData.sourceIndex=new Int32Array([800,520,7,-1])
+  const transformed=compact(source,new T.Matrix4().makeTranslation(3,0,0))
+  assert.deepEqual([...transformed.index.array],[0,1,2,2,1,0])
+  assert.deepEqual(transformed.groups,source.groups)
+  assert.deepEqual([...transformed.userData.sourceIndex],[-1,800,7])
+  assert.deepEqual([...transformed.attributes.position.array],[12,10,11,3,1,2,9,7,8])
+  assert.deepEqual([...transformed.attributes.uv.array],[6,7,0,1,4,5])
+  const color=source.attributes.color
+  const expected=[3,0,2].flatMap(i=>[0,1,2,3].map(c=>Math.fround(color.getComponent(i,c))))
+  assert.deepEqual([...transformed.attributes.color.array],expected)
+  const second=compact(transformed,new T.Matrix4())
+  second.userData.sourceIndex[0]=1
+  second.attributes.position.setX(0,80)
+  second.groups[0].count=3
+  assert.equal(transformed.userData.sourceIndex[0],-1)
+  assert.equal(transformed.attributes.position.getX(0),12)
+  assert.equal(source.attributes.position.getX(3),9)
+  assert.equal(transformed.groups[0].count,6)
+})
 
 // Check shape independently of rigid translation and rotation.
 function extent(node){

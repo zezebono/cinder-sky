@@ -2,18 +2,28 @@
 import {Euler,MathUtils as math} from 'three'
 import {vec} from './render.js'
 import {createFlight,advanceFlight} from './flight.js'
-import {pitchCommand} from './maneuvers.js'
+import {readFlightInput} from './flightInput.js'
 const {clamp,damp}=math
 export const keys=new Set()
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches
 const turn=a=>Math.atan2(Math.sin(a),Math.cos(a))
 const delta=vec(), aim=vec(),eye=vec()
-const number=key=>keys.has(key)?1:0
-export function rig(app) {
+const shoulderLimit=3*Math.PI/4
+// A digital glance sweeps through the side view before reaching the tail.
+// Keep this spring separate from the mouse pose so releasing the stick
+// restores the pilot's chosen framing without drifting the flight path.
+function glance(angle,target,rate,dt){
+  if(!angle&&!target)return 0
+  const next=damp(angle,target,15,dt)
+  if(Math.abs(next-target)<.0001)return target||0
+  return angle+clamp(next-angle,-rate*dt,rate*dt)
+}
+export function rig(app,inputs={}) {
   const {camera,craft,fx}=app
   const photo={angle:0,tilt:0,zoom:1,time:0,panel:0}
-  const state={drawMap:app.drawMap,view:0,flight:false,...createFlight(app.plane),steps:[]}
+  const state={drawMap:app.drawMap,view:0,flight:false,lookYaw:0,lookPitch:0,...createFlight(app.plane),steps:[]}
   const stick={roll:0,pitch:0,boost:false,brake:false}
+  const look={x:0,y:0}
   const lens={angle:0,tilt:.069,zoom:1,focus:0,roll:0,panel:0}
   const controls={angle:0,tilt:0,zoom:1}
   const gaze=new Euler(0,0,0,'YXZ')
@@ -27,6 +37,7 @@ export function rig(app) {
       lens.zoom=1
     }
     tracking=false
+    state.lookYaw=state.lookPitch=0
     photo.angle=0;photo.tilt=0;photo.zoom=1;photo.panel=0
     device=null
     state.view=view
@@ -61,7 +72,8 @@ export function rig(app) {
   }
   function adjust(x,y){
     if(state.view===4){
-      photo.angle=clamp(photo.angle+x*.0032,-1.36,1.36)
+      const limit=state.flight?shoulderLimit:1.36
+      photo.angle=clamp(photo.angle+x*.0032,-limit,limit)
       photo.tilt=clamp(photo.tilt+y*.0032,-.829,.953)
       return
     }
@@ -107,15 +119,17 @@ export function rig(app) {
     // Show the full backward arc in profile, keeping the horizon stable.
     // The side view and the cockpit already follow their own rigs.
     const arc=loop&&chase&&!reduce?math.smoothstep(Math.sin(state.maneuver.alpha*.5)**2,.08,.9):0
-    const yaw=state.heading+lens.angle-.27*passView+arc*1.19
+    // Both exterior views reach directly aft at either horizontal stop.
+    const front=1-Math.abs(state.lookYaw)/Math.PI
+    const yaw=state.heading+lens.angle+state.lookYaw+front*(arc*1.19-.27*passView)
     const rise=Math.sin(craft.rotation.x)
     const steep=rise*rise
     if(chase){
       // Follow the path, leaving room to see the nose rotate away from
       // it. Keep a horizon reference even in a sustained vertical climb.
-      const pitch=.48*Math.tanh((loop?Math.sin(state.pathAngle):state.pathAngle)*1.85)
+      const pitch=.48*Math.tanh((loop?Math.sin(state.pathAngle):state.pathAngle)*1.85)*Math.cos(state.lookYaw)
       const groundView=reduce?0:(.038+.143*flow+.047*proximity)*(1-steep)
-      const elevation=clamp(lens.tilt+.178+groundView,Math.max(-1.36,pitch-1.49),Math.min(1.36,pitch+1.49))
+      const elevation=clamp(lens.tilt+.178+groundView-state.lookPitch,Math.max(-1.36,pitch-1.49),Math.min(1.36,pitch+1.49))
       // At cruise, keep the wings large enough to judge bank while
       // uncovering the near ground. Let the jet pull ahead under thrust.
       const range=31.4+4.2*steep+3.4*passView-(reduce?0:1.35+flow*5.1)+surge*1.65
@@ -123,8 +137,8 @@ export function rig(app) {
         .applyEuler(gaze.set(pitch,yaw,lens.roll*.9,'YXZ'))
       aim.set(0,0,0)
     }else{
-      const elevation=clamp(lens.tilt+.145,-1.45,1.45)
-      eye.setFromSphericalCoords(34+7*steep,Math.PI/2-elevation,yaw+1.18)
+      const elevation=clamp(lens.tilt+.145-state.lookPitch,-1.45,1.45)
+      eye.setFromSphericalCoords(34+7*steep,Math.PI/2-elevation,yaw+1.18*front)
       aim.set(0,0,-.7).applyEuler(craft.rotation)
     }
     camera.position.copy(eye)
@@ -136,10 +150,10 @@ export function rig(app) {
     }
   }
   function forward(dt,hull) {
-    stick.roll=clamp(number('KeyA')+number('ArrowLeft')-number('KeyD')-number('ArrowRight'),-1,1)
-    stick.pitch=pitchCommand(keys)
-    stick.brake=keys.has('KeyE')
-    stick.boost=!stick.brake&&(keys.has('ShiftLeft')||keys.has('ShiftRight'))
+    readFlightInput(stick,keys,inputs,look)
+    const span=state.view===4?shoulderLimit:Math.PI
+    state.lookYaw=glance(state.lookYaw,-look.x*span,8,dt)
+    state.lookPitch=glance(state.lookPitch,-look.y*1.1,4.5,dt)
     state.plane=app.plane
     // Preserve the player's substeps for relative motion on slow frames.
     const {east,south,altitude,steps}=state
@@ -191,7 +205,7 @@ export function rig(app) {
     else{
       const showing=m?.status==='tracking'?1-math.smoothstep(m.time??3,.21,.97):
         m?.status==='passed'?math.smoothstep(m.hold,.51,1.35):0
-      const handsOff=1-math.smoothstep(Math.abs(lens.angle)+Math.abs(lens.tilt),.01,.24)
+      const handsOff=1-math.smoothstep(Math.abs(lens.angle)+Math.abs(lens.tilt)+Math.abs(state.lookYaw)+Math.abs(state.lookPitch),.01,.24)
       const target=cobra?showing*handsOff*math.smoothstep(alpha,.08,.59):0
       passView=damp(passView,target,5.4,dt)
     }
@@ -200,6 +214,7 @@ export function rig(app) {
       // Follow the body directly through vertical and inverted attitudes.
       camera.position.set(0,0,0)
       camera.quaternion.copy(craft.quaternion)
+      if(state.lookYaw||state.lookPitch)camera.rotateY(state.lookYaw).rotateX(state.lookPitch)
       lens.roll=state.bank
     }
     const fov=view===1?Math.max(34,math.radToDeg(2*Math.atan(.38/camera.aspect))):
@@ -251,8 +266,9 @@ export function rig(app) {
     }
     const front=state.flight&&app.plane===0
     const close=app.plane===1&&lens.panel>1e-5?lens.panel:0
-    const yaw=clamp(lens.angle,-1.36,1.36)
-    const pitch=clamp(math.lerp(front?-.041:state.flight?-.027:-.355,-.858,close)+lens.tilt,-1.132,.65)
+    const limit=state.flight?shoulderLimit:1.36
+    const yaw=clamp(lens.angle+state.lookYaw,-limit,limit)
+    const pitch=clamp(math.lerp(front?-.041:state.flight?-.027:-.355,-.858,close)+lens.tilt+state.lookPitch,-1.132,.65)
     const headRoll=sway*(.003*Math.sin(1.08*tick)-state.bank*.028)
     camera.position.set(Math.sin(yaw)*.041+.011*state.bank*sway,
        (front?-.09:0)+Math.sin(tick*1.42)*.0017*sway+.008*(Math.cos(pitch)-1),.018*(Math.cos(yaw)-1))

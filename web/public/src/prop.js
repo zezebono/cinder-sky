@@ -1,8 +1,10 @@
 // Original Cinder Sky arcade prop. The scene owns all transforms and timing.
 import * as T from 'three'
+import {clipProjectile,glowMaterial,effectMaterial} from './shotTerrain.js'
 
 const pi=Math.PI
 const shells={}
+const enamel={vertexColors:true,roughness:.365,metalness:.265}
 let kit
 
 function makeShell(style){
@@ -105,7 +107,7 @@ function makeShell(style){
   g.setAttribute('normal',new T.Float32BufferAttribute(normal,3))
   g.setAttribute('color',new T.Float32BufferAttribute(color,3))
   g.setIndex(index)
-  const m=new T.MeshStandardMaterial({vertexColors:true,roughness:.365,metalness:.265})
+  const m=new T.MeshStandardMaterial(enamel)
   const shell=new T.Mesh(g,m)
   shell.name='Cinder Sky • pearl and ochre'
   shell.castShadow=shell.receiveShadow=true
@@ -153,24 +155,28 @@ function paintHalo(x,y){
 
 // A displayed prop only needs a mesh. Keep a single light trail for the
 // animated copy and share each paint scheme's geometry across both.
-export function createProp(style){
+export function createProp(style,terrainDepth){
   const body=(shells[style]??=makeShell(style)).clone()
   body.name='Cinder Sky • arcade prop'
-  body.material=body.material.clone()
+  if(terrainDepth){
+    body.material=clipProjectile(new T.MeshStandardNodeMaterial(enamel),terrainDepth)
+    // The screen-space range belongs to the pilot, not the shadow camera.
+    body.material.maskShadowNode=T.TSL.bool(true)
+  }else body.material=body.material.clone()
   body.userData.illumination=level=>body.material.color.setRGB(level*.99,level,level*(1.08-.08*level))
   return body
 }
 
-export function createAnimatedProp(){
+export function createAnimatedProp(terrainDepth){
   kit??={card:new T.PlaneGeometry(1.85,9).rotateX(pi/2).translate(0,0,4.5),
     haze:brush(96,384,paintPlume),halo:brush(96,96,paintHalo)}
-  const body=createProp('pearl'),trail=new T.Group()
+  const body=createProp('pearl',terrainDepth),trail=new T.Group()
   trail.name='Painted light'
   body.add(trail)
   trail.position.z=1.54
   const common={transparent:true,depthWrite:false,toneMapped:false}
-  const plume=new T.Mesh(kit.card,new T.MeshBasicMaterial({...common,map:kit.haze}))
-  const halo=new T.Sprite(new T.SpriteMaterial({...common,map:kit.halo,blending:T.AdditiveBlending}))
+  const plume=new T.Mesh(kit.card,effectMaterial({...common,map:kit.haze},terrainDepth))
+  const halo=new T.Sprite(glowMaterial({...common,map:kit.halo,blending:T.AdditiveBlending},terrainDepth))
   plume.renderOrder=5
   halo.renderOrder=6
   trail.add(plume,halo)

@@ -96,6 +96,31 @@ test('a puncture crossing two panels preserves shared positions and old tears',(
   for(const m of [a,b,...rims,...more.rims])check(m.geometry)
 })
 
+test('refinement keeps untouched index runs, material groups and original vertex IDs in order',()=>{
+  // Only the long edge of triangles 1 and 3 needs subdivision. Leave the
+  // centre intact so the subsequent hole cut cannot renumber these vertices.
+  for(const indexed of [true,false]){
+    const g=new T.BufferGeometry()
+    const points=[-2,0,2,.025,4].flatMap(x=>[x-.01,0,0,x+.01,0,0,x,.005,0])
+    g.setAttribute('position',new T.Float32BufferAttribute(points,3))
+    const order=i=>indexed?[i+1,i+2,i]:[i,i+1,i+2]
+    if(indexed)g.setIndex([0,3,6,9,12].flatMap(order))
+    g.addGroup(0,9,4)
+    g.addGroup(9,6,2)
+    const mapping=Int32Array.from({length:15},(_,i)=>i+300)
+    g.userData.sourceIndex=mapping
+    const m=plate(g)
+    puncture([m],strike(v()),{...settings,radius:.1,hole:0})
+    const next=m.geometry
+    assert.deepEqual(next.index.array,new Uint16Array([
+      ...order(0),3,15,5,15,4,5,...order(6),9,16,11,16,10,11,...order(12)
+    ]))
+    assert.deepEqual(next.groups,[{start:0,count:12,materialIndex:4},{start:12,count:9,materialIndex:2}])
+    assert.deepEqual(next.userData.sourceIndex,new Int32Array([...mapping,-1,-1]))
+    assert.ok(next.boundingBox.min.z<0&&next.boundingSphere.radius>0)
+  }
+})
+
 for(const id of ['f22','su57']){
   test(id+' GLB wing is opened without touching the opposite wing',async t=>{
     const loader=new GLTFLoader().register(()=>({name:'NoImages',loadTexture:()=>Promise.resolve(new T.Texture())}))

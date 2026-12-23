@@ -11,10 +11,11 @@
     "build": "python3 web/hosting/public.py --out dist",
     "dev:online": "npm run build && node web/hosting/check_duel.cjs --serve dist 8787",
     "test": "node --test \"web/alpine/check_*.mjs\" web/qa/check.cjs",
-    "test:online": "node web/hosting/check_duel.cjs && node web/hosting/check_teams.cjs",
+    "test:online": "node web/hosting/check_duel.cjs && node web/hosting/check_teams.cjs && node web/hosting/check_rooms.cjs",
     "verify:vendor": "python3 web/qa/libraries.py --offline"
   },
   "devDependencies": {
+    "esbuild": "0.28.2",
     "miniflare": "5.20261217.1",
     "playwright-core": "1.66.1",
     "ws": "8.23.4"
