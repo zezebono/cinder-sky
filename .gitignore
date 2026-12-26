@@ -2,6 +2,11 @@
 .tools/
 build/
 results/
+# Exclude the separately hosted game soundtrack.
+*[Kk]nife*[Ee]dge*.mp3
+*[Dd]iving*[Pp]ursuit*.mp3
+*[Kk]nife*[Ee]dge*.wav
+*[Dd]iving*[Pp]ursuit*.wav
 __pycache__/
 *.pyc
 .DS_Store

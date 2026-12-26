@@ -166,3 +166,5 @@ Deploy from the project root with your authenticated Wrangler CLI. Regenerate th
 ## License
 
 The original project code and assets are available under the [MIT license](LICENSE). See [third-party notices and credits](THIRD_PARTY.md) for library licenses and acknowledgements.
+
+The [hosted soundtrack](THIRD_PARTY.md#hosted-soundtrack) is excluded from the MIT license. Forks use the music bundled in this repository.

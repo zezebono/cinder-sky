@@ -16,3 +16,9 @@ The mountains and lake are procedurally generated. [Sierra Water](https://patch.
 The 38 radio calls are AI-generated with [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) using the M2 and F4 voice styles. The [audio generator](tools/radio.py) renders the English and Korean recordings offline. The model weights and voice styles are external build inputs and are not included in the game.
 
 Cinder Sky is an independent project inspired by the Ace Combat series. Names and marks belong to their respective owners. No affiliation or endorsement is implied.
+
+## Hosted soundtrack
+
+Music created with Suno. The non-commercial browser game at [playcindersky.com](https://playcindersky.com/) uses **Knife Edge** and **Diving Pursuit**. These recordings are hosted separately and excluded from this repository and its MIT license. The project grants no permission to copy, redistribute, or reuse either recording.
+
+Forks can use the bundled score or provide music they have permission to use. Before introducing advertising, paid content, or other monetization, confirm commercial rights for both recordings or replace them. See [Suno's terms](https://suno.com/terms).
